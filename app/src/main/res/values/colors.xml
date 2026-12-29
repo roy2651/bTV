@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <color name="backgroundColor">#050505</color>
+    <color name="black">#000000</color>
+    <color name="colorAccent">#bb86fc</color>
+    <color name="colorAccent2">#88bb86fc</color>
+    <color name="divideColor">#444444</color>
+    <color name="fourthBackgroundColor">#626262</color>
+    <color name="pink">#e9618d</color>
+    <!-- API 21/22 TaskDescription requires an opaque primary color -->
+    <color name="pink_primary">#FFD87A96</color>
+    <color name="purple_500">#6200ee</color>
+    <color name="purple_700">#3700b3</color>
+    <color name="subBackgroundColor">#232323</color>
+    <color name="subTextColor">#cccccc</color>
+    <color name="systemBackgroundColor">#303030</color>
+    <color name="tab_normal">#999999</color>
+    <color name="teal_200">#03dac5</color>
+    <color name="teal_700">#018786</color>
+    <color name="textColor">#eeeeee</color>
+    <color name="thirdBackgroundColor">#454545</color>
+    <color name="transparent">#00000000</color>
+    <color name="white">#ffffff</color>
+</resources>

@@ -1,0 +1,52 @@
+# Gradle, Android and native build outputs
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.apks
+*.aab
+*.idsig
+*.hprof
+*.log
+hs_err_pid*
+replay_pid*
+
+# Keep the Gradle wrapper in source control, even with a global *.jar ignore.
+!/gradle/wrapper/gradle-wrapper.jar
+
+# Local signing material and credentials
+/signing/
+keystore.properties
+signing.properties
+key.properties
+secrets.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+
+# IDE and machine-local tooling
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+/.github/modernize/
+
+# macOS and Windows
+.DS_Store
+._*
+__MACOSX/
+Thumbs.db
+Desktop.ini
+*.swp
+*~

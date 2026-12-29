@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>bTV 调试与日志台</title>
+<style>
+  body{background:#16181f;color:#e8eaf0;font-family:monospace;margin:16px;}
+  h2{color:#fb7299;margin:0 0 10px 0;}
+  .tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;}
+  .tab{background:#2a2e3d;color:#cfd4e0;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:14px;font-weight:bold;}
+  .tab.active{background:#fb7299;color:#fff;}
+  .card{background:#222530;border-radius:8px;padding:12px;margin-bottom:12px;line-height:1.6;font-size:13px;}
+  .toolbar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center;}
+  button{background:#fb7299;color:#fff;border:none;border-radius:6px;padding:7px 12px;cursor:pointer;font-size:13px;}
+  button.sec{background:#3a3f52;}
+  select,input{background:#222530;color:#e8eaf0;border:1px solid #3a3f52;border-radius:6px;padding:6px 10px;font-size:13px;}
+  pre{background:#0f1117;padding:12px;border-radius:8px;overflow:auto;max-height:70vh;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;}
+</style>
+</head>
+<body>
+  <h2>bTV 调试与完整日志台</h2>
+  <div class="tabs">
+    <button class="tab active" id="tab-app" onclick="switchTab('app')">完整应用日志</button>
+    <button class="tab" id="tab-logcat" onclick="switchTab('logcat')">进程 Logcat</button>
+    <button class="tab" id="tab-crash" onclick="switchTab('crash')">崩溃日志</button>
+    <button class="tab" id="tab-cast" onclick="switchTab('cast')">哔哩必连投屏</button>
+  </div>
+  <div class="card" id="status">加载中...</div>
+  <div class="toolbar">
+    <button onclick="refresh()">立即刷新</button>
+    <select id="level" onchange="refresh()">
+      <option value="">全部级别</option>
+      <option value="I">INFO+</option>
+      <option value="W">WARN+</option>
+      <option value="E">ERROR</option>
+    </select>
+    <input id="query" placeholder="过滤关键词 / Tag..." oninput="refresh()"/>
+    <button class="sec" id="autoBtn" onclick="toggleAuto()">自动刷新: 开</button>
+    <button class="sec" onclick="copyLogs()">复制日志</button>
+    <button class="sec" onclick="downloadLogs()">下载 .txt</button>
+    <button class="sec" onclick="clearLogs()">清空</button>
+  </div>
+  <pre id="logs"></pre>
+<script>
+let activeTab = 'app';
+let autoRefresh = true;
+let lastText = '';
+function switchTab(t){
+  activeTab = t;
+  ['app','logcat','crash','cast'].forEach(id=>{
+    document.getElementById('tab-'+id).classList.toggle('active', id===t);
+  });
+  document.getElementById('level').style.display = t==='app' ? '' : 'none';
+  document.getElementById('query').style.display = t==='app' ? '' : 'none';
+  refresh();
+}
+function toggleAuto(){
+  autoRefresh = !autoRefresh;
+  document.getElementById('autoBtn').innerText = '自动刷新: ' + (autoRefresh ? '开' : '关');
+}
+async function refresh(){
+  try{
+    const pre = document.getElementById('logs');
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 40;
+    if(activeTab === 'app'){
+      const lv = document.getElementById('level').value;
+      const q = document.getElementById('query').value;
+      const r = await fetch('/logs.json?level=' + encodeURIComponent(lv) + '&q=' + encodeURIComponent(q));
+      const d = await r.json();
+      document.getElementById('status').innerText =
+        '完整应用日志 | 条数: ' + d.count + ' | 最新序号: ' + d.lastSeq +
+        (d.hasCrash ? ' | [检测到未捕获崩溃日志，请切到「崩溃日志」查看]' : '') +
+        '\n终端直取: curl http://' + location.host + '/logs.txt';
+      lastText = (d.logs || []).join('\n');
+      pre.innerText = lastText || '(暂无匹配日志)';
+    } else if(activeTab === 'logcat'){
+      const r = await fetch('/logs/logcat?lines=800');
+      lastText = await r.text();
+      document.getElementById('status').innerText = '当前 App 进程 Logcat (最近 800 行) | 终端直取: curl http://' + location.host + '/logs/logcat';
+      pre.innerText = lastText;
+    } else if(activeTab === 'crash'){
+      const r = await fetch('/logs/crash');
+      lastText = await r.text();
+      document.getElementById('status').innerText = '最近一次未捕获崩溃堆栈 | 终端直取: curl http://' + location.host + '/logs/crash';
+      pre.innerText = lastText;
+    } else {
+      const r = await fetch('/debug.json');
+      const d = await r.json();
+      document.getElementById('status').innerText =
+        '状态: ' + (d.running ? '运行中' : '已停止') +
+        ' | 设备名: ' + d.deviceName +
+        ' | 监听: http://' + d.ip + ':' + d.port + '\n' +
+        '统计: SSDP=' + d.ssdpCount + ' HTTP=' + d.httpCount + ' NVA会话=' + d.nvaSessions + ' 帧=' + d.nvaFrames + '\n' +
+        '最近客户端: ' + (d.lastClientIp || '-') + ' | 最近指令: ' + (d.lastCommand || '-') +
+        (d.lastError ? ('\n最近错误: ' + d.lastError) : '');
+      lastText = (d.logs || []).join('\n');
+      pre.innerText = lastText || '(暂无投屏日志)';
+    }
+    if(atBottom) pre.scrollTop = pre.scrollHeight;
+  }catch(e){
+    document.getElementById('status').innerText = '刷新失败: ' + e;
+  }
+}
+async function copyLogs(){
+  try{ await navigator.clipboard.writeText(lastText); alert('已复制日志'); }
+  catch(e){ prompt('请手动复制:', lastText); }
+}
+function downloadLogs(){
+  const blob = new Blob([lastText], {type:'text/plain;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'bbll-' + activeTab + '-' + Date.now() + '.txt';
+  a.click();
+}
+async function clearLogs(){
+  if(activeTab === 'app') await fetch('/logs/clear');
+  else if(activeTab === 'crash') await fetch('/logs/crash/clear');
+  else if(activeTab === 'cast') await fetch('/debug/clear');
+  refresh();
+}
+refresh();
+setInterval(()=>{ if(autoRefresh && activeTab !== 'logcat') refresh(); }, 2000);
+</script>
+</body>
+</html>

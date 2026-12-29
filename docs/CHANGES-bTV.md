@@ -1,0 +1,84 @@
+# bTV 1.0.0 修改与验证记录
+
+2026-12-29 基于 beidouchangxi/BBLL-Revive 提交 418ff706c246cbb76af34dd4894d2d37005fe013 二次开发。沿用 GPL-2.0，保留原项目的版权与许可声明。此版本没有与上游共用包名、签名或更新通道。
+
+## 本次修改
+
+- 应用标识、电视横幅、中文导航、深色默认主题和按应用窗口缩放的尺寸。发布版与调试版并存。普通 Android 桌面及电视桌面均提供入口，触屏、Wi-Fi、Leanback 均可选。
+- 首页默认推荐，可改为直播。直播支持遥控器房间号输入、短号解析、HLS 与 FLV、备用线路和常见错误提示。默认关闭局域网投屏接收。
+- 关闭原项目自动更新和安装包权限，禁用账号偏好备份，隐藏登录参数，切换账号时重新加载页面并清理默认收藏夹缓存。改进二维码刷新、搜索空结果和选集焦点处理。
+- 保留上游的推荐、热门、动态、弹幕、评论、账号和点播功能。增加解码回退、系统后台暂停和 Android 5.x 的超出能力保护。
+- 按当前 Android Studio 支持范围使用 AGP 8.6.0、Gradle 8.7、JDK 17、SDK 35。修改图标路径，增加直播解析与权限边界测试。
+
+## 验证结果
+
+| 环境 | 结果 |
+| --- | --- |
+| 工程与签名 | 项目 Wrapper 构建 debug、release 成功。101 项 JVM 测试通过。lintDebug 为 0 错误，275 条警告，主要为文字尺寸、国际化和资源维护建议。安装包通过 v1、v2 签名验证 |
+| Google TV API 34 x86 模拟器 | 实测推荐、热门、搜索结果、分区、普通视频、评论抽屉、弹幕、直播列表、房间号直达和真实直播画面。关注页可进入扫码等待状态。验证 1280×720、1920×1080 布局 |
+| Android 5.0.2 API 21 x86 模拟器 | 签名包可安装启动并加载首页。系统无法解码测试直播的 H.264 档位，早期构建触发系统解码器崩溃。最终版在同一测试中显示切换画质提示，可返回 |
+| 尚未验证 | 雷鸟及坚果 N1S 4K 实机、4K 播放、声音输出、实际登录后的关注内容、两账号来回切换、长时间直播和断网恢复 |
+
+## 实机检查顺序
+
+1. 在电视和投影仪上分别安装同一签名 APK，确认桌面入口和四向键导航。
+2. 先播放普通视频和一个公开直播间。打开弹幕、评论和画质菜单，切换可用画质，按返回键退出。
+3. 扫码登录账号 A，检查关注和收藏。添加账号 B 后再切回 A，检查关注列表、头像与默认收藏夹是否正确，取消添加账号后应恢复原登录状态。
+4. 如出现卡顿或黑屏，查看设备信息，先用 AVC 和较低画质测试。确认设备及账号支持后再选择 HEVC 和更高画质。
+
+## 本次相对上游新增或修改的文件
+
+以下变更均属于 2026-12-29 的 bTV 版本。上游 README 已归档至 docs/UPSTREAM_README.md。
+
+- `.gitignore`
+- `README.md`
+- `app/build.gradle.kts`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/java/tv/bbll/revive/AppController.kt`
+- `app/src/main/java/tv/bbll/revive/AppState.kt`
+- `app/src/main/java/tv/bbll/revive/cast/CastManager.kt`
+- `app/src/main/java/tv/bbll/revive/cast/CastTcpServer.kt`
+- `app/src/main/java/tv/bbll/revive/cast/CastXmlTemplates.kt`
+- `app/src/main/java/tv/bbll/revive/data/prefs/AppPreferences.kt`
+- `app/src/main/java/tv/bbll/revive/network/BiliExtApi.kt`
+- `app/src/main/java/tv/bbll/revive/network/LivePlayback.kt`
+- `app/src/main/java/tv/bbll/revive/network/NetworkManager.java`
+- `app/src/main/java/tv/bbll/revive/ui/MainAccountSessionController.kt`
+- `app/src/main/java/tv/bbll/revive/ui/MainActivity.kt`
+- `app/src/main/java/tv/bbll/revive/ui/dialog/EpisodePickerDialog.kt`
+- `app/src/main/java/tv/bbll/revive/ui/dialog/LiveRoomDialog.kt`
+- `app/src/main/java/tv/bbll/revive/ui/fragment/LiveFragment.kt`
+- `app/src/main/java/tv/bbll/revive/ui/fragment/SearchFragment.kt`
+- `app/src/main/java/tv/bbll/revive/ui/fragment/SettingsFragment.kt`
+- `app/src/main/java/tv/bbll/revive/ui/fragment/SettingsSectionBuilder.kt`
+- `app/src/main/java/tv/bbll/revive/ui/fragment/SignInFragment.kt`
+- `app/src/main/java/tv/bbll/revive/ui/fragment/VideoFeedFragment.kt`
+- `app/src/main/java/tv/bbll/revive/ui/player/PlayerMediaSourceBuilder.kt`
+- `app/src/main/java/tv/bbll/revive/ui/player/PlayerMetadataController.kt`
+- `app/src/main/java/tv/bbll/revive/ui/player/PlayerStreamLoader.kt`
+- `app/src/main/java/tv/bbll/revive/ui/player/VideoPlayerFragment.kt`
+- `app/src/main/java/tv/bbll/revive/ui/view/TabBarView.kt`
+- `app/src/main/java/tv/bbll/revive/util/AppLog.kt`
+- `app/src/main/res/drawable-xhdpi/ic_launcher_tv.png`
+- `app/src/main/res/drawable/icon_comment.xml`
+- `app/src/main/res/drawable/icon_list.xml`
+- `app/src/main/res/drawable/room_action.xml`
+- `app/src/main/res/layout/activity_main.xml`
+- `app/src/main/res/layout/fragment_live.xml`
+- `app/src/main/res/layout/view_tab_bar.xml`
+- `app/src/main/res/mipmap-nodpi/ic_launcher.png`
+- `app/src/main/res/mipmap-nodpi/ic_launcher_round.png`
+- `app/src/main/res/mipmap-nodpi/ic_launcher_tv.png`
+- `app/src/main/res/raw/debug_console.html`
+- `app/src/main/res/values/dimens.xml`
+- `app/src/main/res/values/strings.xml`
+- `app/src/main/res/xml/data_extraction_rules.xml`
+- `app/src/test/java/tv/bbll/revive/network/LivePlaybackParserTest.kt`
+- `build.gradle.kts`
+- `docs/CHANGES-bTV.md`
+- `docs/MAINTAINER_GUIDE.md`
+- `docs/UPSTREAM_README.md`
+- `gradle.properties`
+- `gradle/wrapper/gradle-wrapper.properties`
+- `scripts/verify.sh`
+- `settings.gradle.kts`

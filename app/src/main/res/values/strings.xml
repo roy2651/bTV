@@ -1,0 +1,77 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="about_app">关于应用</string>
+    <string name="about_desc">"bTV  ·  第三方哔哩哔哩电视客户端
+
+用遥控器浏览视频、查看关注动态，或直接进入直播间。登录状态保存在本机，请在转让设备前清除应用数据。
+
+基于 BeidouChangxi 的 BBLL Revive 修改，遵循 GPL-2.0。
+https://github.com/beidouchangxi/BBLL-Revive"</string>
+    <string name="app_name">bTV</string>
+    <string name="badge">BADGE</string>
+    <string name="button_check_scan_result">点击查看扫码结果</string>
+    <string name="choose_episode">选集</string>
+    <string name="clear_cache">清除缓存</string>
+    <string name="close">关闭</string>
+    <string name="collection">收藏</string>
+    <string name="common_setting">通用设置</string>
+    <string name="debug_info">调试信息</string>
+    <string name="device_info">设备信息</string>
+    <string name="dm_setting">弹幕设置</string>
+    <string name="dm_switch">弹幕开关</string>
+    <string name="dynamic">动态</string>
+    <string name="empty_data">没有找到新数据</string>
+    <string name="fast_forward">快进</string>
+    <string name="filter_area">地区</string>
+    <string name="filter_order">排序方式</string>
+    <string name="filter_pay_type">付费形式</string>
+    <string name="filter_publish">出品</string>
+    <string name="filter_season">季度</string>
+    <string name="filter_spoken">配音</string>
+    <string name="filter_status">状态</string>
+    <string name="filter_style">风格</string>
+    <string name="filter_type">类型</string>
+    <string name="filter_year">年份</string>
+    <string name="friday">周五</string>
+    <string name="give_coin">投币</string>
+    <string name="home">首页</string>
+    <string name="like">点赞</string>
+    <string name="live">直播</string>
+    <string name="live_quality">直播画质</string>
+    <string name="me">我的</string>
+    <string name="monday">周一</string>
+    <string name="more">更多</string>
+    <string name="more_">更多：</string>
+    <string name="more_mark">&gt;</string>
+    <string name="more_quality_tip">当前未加载全部画质，如需更多可在设置中更改默认分辨率</string>
+    <string name="my_follower">我的粉丝</string>
+    <string name="net_error">服务器开小差了，要重试吗？</string>
+    <string name="new_series_update">新番更新表</string>
+    <string name="next">接下来：</string>
+    <string name="next_ep">下一集</string>
+    <string name="other_way_login">换一张二维码</string>
+    <string name="play_order">播放顺序</string>
+    <string name="play_pause">播放/暂停</string>
+    <string name="play_setting">播放设置</string>
+    <string name="previous_ep">上一集</string>
+    <string name="recent_update">最近更新</string>
+    <string name="related_video">相关视频</string>
+    <string name="rewind">快退</string>
+    <string name="saturday">周六</string>
+    <string name="scan_sign_in">扫描二维码登录</string>
+    <string name="search">搜索</string>
+    <string name="setting">设置</string>
+    <string name="subtitle">字幕</string>
+    <string name="sunday">周日</string>
+    <string name="thursday">周四</string>
+    <string name="total_rank">综合排序</string>
+    <string name="triple_action">一键三连</string>
+    <string name="tuesday">周二</string>
+    <string name="up_info">UP主信息</string>
+    <string name="use_blbl_scan">打开手机哔哩哔哩，使用扫一扫并确认登录。公共设备使用后请退出账号。</string>
+    <string name="user">用户</string>
+    <string name="video_info">视频信息</string>
+    <string name="video_quality">画质</string>
+    <string name="wednesday">周三</string>
+    <string name="zone">分区</string>
+</resources>

@@ -1,0 +1,1466 @@
+package tv.bbll.revive.network;
+
+import android.text.TextUtils;
+import com.franmontiel.persistentcookiejar.PersistentCookieJar;
+import com.franmontiel.persistentcookiejar.cache.SetCookieCache;
+import com.franmontiel.persistentcookiejar.persistence.SharedPrefsCookiePersistor;
+import com.google.gson.Gson;
+import com.kuaishou.akdanmaku.data.DanmakuItemData;
+import tv.bbll.revive.AppController;
+import tv.bbll.revive.model.WbiImage;
+import tv.bbll.revive.model.common.CheckGiveCoinModel;
+import tv.bbll.revive.model.common.CollectionResultModel;
+import tv.bbll.revive.model.common.GiveCoinResultModel;
+import tv.bbll.revive.model.common.TripleActionResultModel;
+import tv.bbll.revive.model.live.LivePlayUrlDataModel;
+import tv.bbll.revive.model.player.PlayInfoModel;
+import tv.bbll.revive.model.player.WatchingTotalNumberModel;
+import tv.bbll.revive.model.search.SearchType;
+import tv.bbll.revive.model.series.AllSeriesFilterModel;
+import tv.bbll.revive.model.series.AllSeriesFilterOption;
+import tv.bbll.revive.model.series.EpisodesDetailModel;
+import tv.bbll.revive.model.series.FollowSeriesResult;
+import tv.bbll.revive.model.user.CheckRelationModel;
+import tv.bbll.revive.model.user.ScanQrModel;
+import tv.bbll.revive.model.user.SignInResultModel;
+import tv.bbll.revive.model.user.SignOutModel;
+import tv.bbll.revive.model.user.UserDetailInfoModel;
+import tv.bbll.revive.model.user.UserStatModel;
+import tv.bbll.revive.model.video.VideoModel;
+import tv.bbll.revive.model.video.VideoPvModel;
+import tv.bbll.revive.model.video.detail.VideoDetailModel;
+import tv.bbll.revive.network.response.*;
+import tv.bbll.revive.util.PrefUtil;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.Inflater;
+import java.util.zip.InflaterInputStream;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import kotlin.jvm.internal.Intrinsics;
+import okhttp3.Cookie;
+import okhttp3.FormBody;
+import okhttp3.Headers;
+import okhttp3.Interceptor;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.ResponseBody;
+import org.xmlpull.v1.XmlPullParser;
+import org.xmlpull.v1.XmlPullParserFactory;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import retrofit2.Retrofit;
+import retrofit2.converter.gson.GsonConverterFactory;
+import retrofit2.converter.scalars.ScalarsConverterFactory;
+
+public final class NetworkManager {
+    private static final String API_BASE = "https://api.bilibili.com/";
+    private static final String API_LIVE = "https://api.live.bilibili.com/";
+    private static final String API_PASSPORT = "https://passport.bilibili.com/";
+    private static final String API_SEARCH = "https://s.search.bilibili.com/";
+    private static final String API_VC = "https://api.vc.bilibili.com/";
+    public static final String baseUrl = "https://api.bilibili.com/";
+
+    private volatile String biliTicket = "";
+    private final SetCookieCache cookieCache;
+    private final PersistentCookieJar cookieJar;
+    private final SharedPrefsCookiePersistor cookiePersistor;
+    private String currentUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36";
+    private final Gson gson;
+    private final OkHttpClient httpClient;
+    private final ApiService netService;
+    private final WbiGenerator wbiGenerator = new WbiGenerator();
+    private volatile String wbiImageKey = "";
+    private volatile String wbiSubKey = "";
+
+    private static boolean isBilibiliHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.endsWith("bilibili.com")
+            || h.endsWith("hdslb.com")
+            || h.endsWith("bilivideo.com")
+            || h.endsWith("bilivideo.cn")
+            || h.endsWith("biliapi.net")
+            || h.endsWith("b23.tv");
+    }
+
+    public final class HeaderInterceptor implements Interceptor {
+        @Override
+        public okhttp3.Response intercept(Chain chain) throws IOException {
+            Request original = chain.request();
+            if (!isBilibiliHost(original.url().host())) {
+                return chain.proceed(original);
+            }
+            Request.Builder builder = original.newBuilder();
+            if (original.header("Origin") == null) {
+                builder.header("Origin", "https://www.bilibili.com");
+            }
+            if (original.header("Referer") == null) {
+                builder.header("Referer", "https://www.bilibili.com");
+            }
+            if (original.header("User-Agent") == null) {
+                builder.header("User-Agent", NetworkManager.this.currentUA);
+            }
+            return chain.proceed(builder.build());
+        }
+    }
+
+    public final class HttpCacheInterceptor implements Interceptor {
+        @Override
+        public okhttp3.Response intercept(Chain chain) throws IOException {
+            okhttp3.Response response = chain.proceed(chain.request());
+            Headers headers = response.headers();
+            if (response.code() != 200 || response.body() == null) {
+                return response;
+            }
+            String encoding = headers.get("Content-Encoding");
+            if (encoding != null && encoding.contains("deflate")) {
+                ResponseBody body = response.body();
+                MediaType contentType = body.contentType();
+                byte[] raw = body.bytes();
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                try (InflaterInputStream iis = new InflaterInputStream(new ByteArrayInputStream(raw), new Inflater(true))) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = iis.read(buf)) >= 0) {
+                        baos.write(buf, 0, n);
+                    }
+                } catch (IOException e) {
+                    tv.bbll.revive.util.AppLog.w("Network", "Deflate decode failed: " + e.getMessage());
+                }
+                return response.newBuilder()
+                    .body(ResponseBody.create(baos.toByteArray(), contentType))
+                    .build();
+            }
+            return response;
+        }
+    }
+
+    public NetworkManager() {
+        this.cookieCache = new SetCookieCache();
+        String savedUA = PrefUtil.getString(AppController.getApp(), "currentUA", "");
+        if (!TextUtils.isEmpty(savedUA)) {
+            this.currentUA = savedUA;
+        } else {
+            PrefUtil.putString(AppController.getApp(), "currentUA", this.currentUA);
+        }
+        this.cookiePersistor = new SharedPrefsCookiePersistor(AppController.getApp());
+        this.cookieJar = new PersistentCookieJar(this.cookieCache, this.cookiePersistor);
+
+        OkHttpClient.Builder clientBuilder = new OkHttpClient.Builder()
+            .cookieJar(this.cookieJar)
+            .addInterceptor(new HeaderInterceptor())
+            .addInterceptor(chain -> {
+                okhttp3.Request req = chain.request();
+                long startNs = System.nanoTime();
+                try {
+                    okhttp3.Response resp = chain.proceed(req);
+                    long ms = (System.nanoTime() - startNs) / 1_000_000L;
+                    tv.bbll.revive.util.AppLog.logHttp(req.method(), req.url().toString(), resp.code(), ms, null);
+                    return resp;
+                } catch (IOException e) {
+                    long ms = (System.nanoTime() - startNs) / 1_000_000L;
+                    tv.bbll.revive.util.AppLog.logHttp(req.method(), req.url().toString(), 0, ms, e.getClass().getSimpleName() + ": " + e.getMessage());
+                    throw e;
+                }
+            })
+            .addNetworkInterceptor(new HttpCacheInterceptor())
+            .retryOnConnectionFailure(true)
+            .connectTimeout(30L, TimeUnit.SECONDS)
+            .readTimeout(30L, TimeUnit.SECONDS)
+            .writeTimeout(30L, TimeUnit.SECONDS);
+        OkHttpClient client = clientBuilder.build();
+        this.httpClient = client;
+
+        this.gson = new Gson();
+        Retrofit retrofit = new Retrofit.Builder()
+            .baseUrl(API_BASE)
+            .client(client)
+            .addConverterFactory(ScalarsConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(this.gson))
+            .build();
+        this.netService = retrofit.create(ApiService.class);
+    }
+
+    public final OkHttpClient getHttpClient() {
+        return this.httpClient;
+    }
+
+    public final String getCookieValue(String name) {
+        okhttp3.HttpUrl biliUrl = okhttp3.HttpUrl.parse(API_BASE);
+        if (biliUrl != null) {
+            for (Cookie c : this.cookieJar.loadForRequest(biliUrl)) {
+                if (name.equals(c.name())) {
+                    return c.value();
+                }
+            }
+        }
+        List<Cookie> cookies = this.cookiePersistor.loadAll();
+        for (Cookie c : cookies) {
+            if (name.equals(c.name())) {
+                return c.value();
+            }
+        }
+        return "";
+    }
+
+    public final String getCsrfToken() {
+        return getCookieValue("bili_jct");
+    }
+
+    public final Map<String, String> signWbiParams(Map<String, String> params) {
+        return this.wbiGenerator.generatorWbi(new HashMap<>(params), this.wbiImageKey, this.wbiSubKey);
+    }
+
+    private static RequestBody makeFormBody(List<String> keys, List<String> values) {
+        FormBody.Builder builder = new FormBody.Builder();
+        for (int i = 0; i < keys.size() && i < values.size(); i++) {
+            builder.add(keys.get(i), values.get(i));
+        }
+        return builder.build();
+    }
+
+    private final void getAnimation(int i4, long j7, final NetResultCallback<BaseResponse<GetLaneWrapper>> netResultCallback) {
+        this.netService.getAnimations(i4, j7).enqueue(new Callback<BaseResponse<GetLaneWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getAnimation.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<GetLaneWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                netResultCallback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<GetLaneWrapper>> call, Response<BaseResponse<GetLaneWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                netResultCallback.onResponse((BaseResponse<GetLaneWrapper>) response.body());
+            }
+        });
+    }
+
+    private final void getCinema(int i4, long j7, final NetResultCallback<BaseResponse<GetLaneWrapper>> netResultCallback) {
+        this.netService.getCinema(i4, j7).enqueue(new Callback<BaseResponse<GetLaneWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getCinema.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<GetLaneWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                netResultCallback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<GetLaneWrapper>> call, Response<BaseResponse<GetLaneWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                netResultCallback.onResponse((BaseResponse<GetLaneWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void cancelFollowSeries(long j7, final NetResultCallback<Base2Response<FollowSeriesResult>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String value = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                value = c0937j.value();
+            }
+        }
+        ArrayList arrayList2 = new ArrayList();
+        ArrayList arrayList3 = new ArrayList();
+        String value2 = String.valueOf(j7);
+        Intrinsics.checkNotNullParameter(value2, "value");
+        arrayList2.add("season_id");
+        arrayList3.add(value2);
+        Intrinsics.checkNotNullParameter(value, "value");
+        arrayList2.add("csrf");
+        arrayList3.add(value);
+        this.netService.cancelFollowSeries(makeFormBody(arrayList2, arrayList3)).enqueue(new Callback<Base2Response<FollowSeriesResult>>() { // from class: tv.bbll.revive.network.NetworkManager.cancelFollowSeries.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<Base2Response<FollowSeriesResult>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<Base2Response<FollowSeriesResult>> call, Response<Base2Response<FollowSeriesResult>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((Base2Response<FollowSeriesResult>) response.body());
+            }
+        });
+    }
+
+    public final void checkSignInResult(String key, final NetResultCallback<BaseResponse<SignInResultModel>> callback) {
+        Intrinsics.checkNotNullParameter(key, "key");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.checkSignInResult("https://passport.bilibili.com/x/passport-login/web/qrcode/poll", key).enqueue(new Callback<BaseResponse<SignInResultModel>>() { // from class: tv.bbll.revive.network.NetworkManager.checkSignInResult.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<SignInResultModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<SignInResultModel>> call, Response<BaseResponse<SignInResultModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<SignInResultModel>) response.body());
+            }
+        });
+    }
+
+    public final void checkUserRelation(String targetMid, final NetResultCallback<BaseResponse<CheckRelationModel>> callback) {
+        Intrinsics.checkNotNullParameter(targetMid, "targetMid");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.checkUserRelation(targetMid).enqueue(new Callback<BaseResponse<CheckRelationModel>>() { // from class: tv.bbll.revive.network.NetworkManager.checkUserRelation.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<CheckRelationModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<CheckRelationModel>> call, Response<BaseResponse<CheckRelationModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<CheckRelationModel>) response.body());
+            }
+        });
+    }
+
+    public final void collection(long j7, boolean z7, String fid, final NetResultCallback<BaseResponse<CollectionResultModel>> callback) {
+        Intrinsics.checkNotNullParameter(fid, "fid");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str = c0937j.value();
+            }
+        }
+        FormBody.Builder vVar = new FormBody.Builder();
+        vVar.add("rid", String.valueOf(j7));
+        vVar.add("type", "2");
+        vVar.add("csrf", str);
+        vVar.add("platform", "web");
+        vVar.add("eab_x", "1");
+        vVar.add("gaia_source", "web_normal");
+        vVar.add("ga", "1");
+        if (z7) {
+            vVar.add("add_media_ids", fid);
+        } else {
+            vVar.add("del_media_ids", fid);
+        }
+        this.netService.collection(vVar.build()).enqueue(new Callback<BaseResponse<CollectionResultModel>>() { // from class: tv.bbll.revive.network.NetworkManager.collection.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<CollectionResultModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<CollectionResultModel>> call, Response<BaseResponse<CollectionResultModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<CollectionResultModel>) response.body());
+            }
+        });
+    }
+
+    public final void getAllDynamic(int i4, Long l7, final NetResultCallback<BaseResponse<AllDynamicResponse>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getAllDynamic(l7, i4).enqueue(new Callback<BaseResponse<AllDynamicResponse>>() { // from class: tv.bbll.revive.network.NetworkManager.getAllDynamic.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<AllDynamicResponse>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<AllDynamicResponse>> call, Response<BaseResponse<AllDynamicResponse>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<AllDynamicResponse>) response.body());
+            }
+        });
+    }
+
+    public final void getAllSeries(int i4, int i7, List<AllSeriesFilterModel> filters, final NetResultCallback<BaseResponse<GetAllSeriesWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(filters, "filters");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        HashMap map = new HashMap();
+        map.put("st", String.valueOf(i7));
+        map.put("season_type", String.valueOf(i7));
+        map.put("page", String.valueOf(i4));
+        map.put("pagesize", "24");
+        map.put("type", "1");
+        map.put("sort", "0");
+        for (AllSeriesFilterModel allSeriesFilterModel : filters) {
+            List<AllSeriesFilterOption> options = allSeriesFilterModel.getOptions();
+            if (options != null && allSeriesFilterModel.getCurrentSelect() >= 0 && allSeriesFilterModel.getCurrentSelect() < options.size()) {
+                map.put(allSeriesFilterModel.getKey(), options.get(allSeriesFilterModel.getCurrentSelect()).getValue());
+            }
+        }
+        this.netService.getAllSeries(map).enqueue(new Callback<BaseResponse<GetAllSeriesWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getAllSeries.2
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<GetAllSeriesWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<GetAllSeriesWrapper>> call, Response<BaseResponse<GetAllSeriesWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<GetAllSeriesWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getBiliTicket(final NetResultCallback<BaseResponse<GetBiliTicketWrapper>> callback) throws NoSuchAlgorithmException, InvalidKeyException {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str = c0937j.value();
+            }
+        }
+        long jCurrentTimeMillis = System.currentTimeMillis() / ((long) 1000);
+        String strO = "ts" + jCurrentTimeMillis;
+        Mac mac = Mac.getInstance("HmacSHA256");
+        Charset charset = StandardCharsets.UTF_8;
+        mac.init(new SecretKeySpec("XgwSnGZ1p".getBytes(charset), "HmacSHA256"));
+        byte[] bArrDoFinal = mac.doFinal(strO.getBytes(charset));
+        StringBuilder sb = new StringBuilder();
+        for (byte b5 : bArrDoFinal) {
+            String hexString = Integer.toHexString(b5 & 255);
+            if (hexString.length() == 1) {
+                sb.append('0');
+            }
+            sb.append(hexString);
+        }
+        String string = sb.toString();
+        ApiService apiService = this.netService;
+        Intrinsics.checkNotNull(string);
+        apiService.getBiliTicket("ec02", string, jCurrentTimeMillis, str).enqueue(new Callback<BaseResponse<GetBiliTicketWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getBiliTicket.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<GetBiliTicketWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<GetBiliTicketWrapper>> call, Response<BaseResponse<GetBiliTicketWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<GetBiliTicketWrapper>) response.body());
+            }
+        });
+    }
+
+    public final SharedPrefsCookiePersistor getCookiePersistor() {
+        return this.cookiePersistor;
+    }
+
+    public final java.util.Map<String, String> exportCookieSnapshot() {
+        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        android.content.SharedPreferences sp = AppController.getApp()
+            .getSharedPreferences("CookiePersistence", android.content.Context.MODE_PRIVATE);
+        for (java.util.Map.Entry<String, ?> entry : sp.getAll().entrySet()) {
+            if (entry.getValue() instanceof String) {
+                out.put(entry.getKey(), (String) entry.getValue());
+            }
+        }
+        return out;
+    }
+
+    public final void restoreCookieSnapshot(java.util.Map<String, String> snapshot) {
+        this.cookieJar.clear();
+        android.content.SharedPreferences.Editor editor = AppController.getApp()
+            .getSharedPreferences("CookiePersistence", android.content.Context.MODE_PRIVATE)
+            .edit();
+        if (snapshot != null) {
+            for (java.util.Map.Entry<String, String> entry : snapshot.entrySet()) {
+                editor.putString(entry.getKey(), entry.getValue());
+            }
+        }
+        editor.commit();
+        this.cookieCache.addAll(this.cookiePersistor.loadAll());
+    }
+
+    public final void clearLocalCookies() {
+        this.cookieJar.clear();
+    }
+
+    public final String getCurrentUA() {
+        return this.currentUA;
+    }
+
+    public final void getDm(long j7, final NetResultCallback<List<DanmakuItemData>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getDanmaku(j7).enqueue(new Callback<String>() { // from class: tv.bbll.revive.network.NetworkManager.getDm.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<String> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<String> call, Response<String> response) {
+                int i4;
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                try {
+                    XmlPullParserFactory xmlPullParserFactoryNewInstance = XmlPullParserFactory.newInstance();
+                    xmlPullParserFactoryNewInstance.setNamespaceAware(true);
+                    XmlPullParser xmlPullParserNewPullParser = xmlPullParserFactoryNewInstance.newPullParser();
+                    xmlPullParserNewPullParser.setInput(new StringReader((String) response.body()));
+                    int eventType = xmlPullParserNewPullParser.getEventType();
+                    ArrayList arrayList = new ArrayList();
+                    int i7 = 0;
+                    String attributeValue = "";
+                    String str = attributeValue;
+                    boolean zA = false;
+                    long j8 = 1;
+                    while (eventType != 1) {
+                        if (eventType == 2) {
+                            zA = Intrinsics.areEqual(xmlPullParserNewPullParser.getName(), "d");
+                            if (zA) {
+                                attributeValue = xmlPullParserNewPullParser.getAttributeValue(null, "p");
+                                Intrinsics.checkNotNullExpressionValue(attributeValue, "getAttributeValue(...)");
+                                str = "";
+                            } else {
+                                attributeValue = "";
+                                str = attributeValue;
+                            }
+                        } else if (eventType == 3) {
+                            List listL = Arrays.asList(attributeValue.split(","));
+                            if (zA && listL.size() > 8) {
+                                double d = Double.parseDouble((String) listL.get(i7)) * ((double) 1000);
+                                int i8 = Integer.parseInt((String) listL.get(1));
+                                int i9 = Integer.parseInt((String) listL.get(2));
+                                int i10 = Integer.parseInt((String) listL.get(3));
+                                if (Double.isNaN(d)) {
+                                    throw new IllegalArgumentException("Cannot round NaN value.");
+                                }
+                                long jRound = Math.round(d);
+                                if (i8 != 4) {
+                                    i4 = i8 != 5 ? 1 : 5;
+                                } else {
+                                    i4 = 4;
+                                }
+                                arrayList.add(new DanmakuItemData(j8, jRound, str, i4, i9, i10, 0, 0, 0, null, 0));
+                            }
+                        } else if (eventType == 4) {
+                            String text = xmlPullParserNewPullParser.getText();
+                            Intrinsics.checkNotNullExpressionValue(text, "getText(...)");
+                            str = text;
+                        }
+                        j8++;
+                        eventType = xmlPullParserNewPullParser.next();
+                        i7 = 0;
+                    }
+                    callback.onResponse(arrayList);
+                } catch (Exception e) {
+                    tv.bbll.revive.util.AppLog.w("Network", "Danmaku XML parse failed: " + e.getMessage());
+                    callback.onFailure(e);
+                }
+            }
+        });
+    }
+
+    public final void getFavoriteFolderDetail(long j7, int i4, int i7, final NetResultCallback<BaseResponse<FavoriteFolderDetailWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getFavoriteFolderDetail(j7, i4, i7, "mtime", 0, "web", "jsonp").enqueue(new Callback<BaseResponse<FavoriteFolderDetailWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getFavoriteFolderDetail.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<FavoriteFolderDetailWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<FavoriteFolderDetailWrapper>> call, Response<BaseResponse<FavoriteFolderDetailWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<FavoriteFolderDetailWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getFavoriteFolders(long j7, final NetResultCallback<BaseResponse<FavoriteFoldersWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getFavoritesFolder(j7, 2).enqueue(new Callback<BaseResponse<FavoriteFoldersWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getFavoriteFolders.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<FavoriteFoldersWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<FavoriteFoldersWrapper>> call, Response<BaseResponse<FavoriteFoldersWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<FavoriteFoldersWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getFollowing(final NetResultCallback<BaseResponse<FollowingResponse>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getUserFollowing("https://api.vc.bilibili.com/dynamic_svr/v1/dynamic_svr/w_dyn_uplist", 0).enqueue(new Callback<BaseResponse<FollowingResponse>>() { // from class: tv.bbll.revive.network.NetworkManager.getFollowing.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<FollowingResponse>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<FollowingResponse>> call, Response<BaseResponse<FollowingResponse>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<FollowingResponse>) response.body());
+            }
+        });
+    }
+
+    public final void getHistory(long j7, int i4, final NetResultCallback<BaseResponse<HistoryListResponse>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getHistory(j7, i4).enqueue(new Callback<BaseResponse<HistoryListResponse>>() { // from class: tv.bbll.revive.network.NetworkManager.getHistory.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<HistoryListResponse>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<HistoryListResponse>> call, Response<BaseResponse<HistoryListResponse>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<HistoryListResponse>) response.body());
+            }
+        });
+    }
+
+    public final void getHotVideos(int i4, int i7, final NetResultCallback<BaseResponse<ListDataModel<VideoModel>>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getHotList(i4, i7).enqueue(new Callback<BaseResponse<ListDataModel<VideoModel>>>() { // from class: tv.bbll.revive.network.NetworkManager.getHotVideos.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<ListDataModel<VideoModel>>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<ListDataModel<VideoModel>>> call, Response<BaseResponse<ListDataModel<VideoModel>>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<ListDataModel<VideoModel>>) response.body());
+            }
+        });
+    }
+
+    public final void getLane(int i4, int i7, long j7, NetResultCallback<BaseResponse<GetLaneWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        if (i4 == 2) {
+            getCinema(i7, j7, callback);
+        } else {
+            getAnimation(i7, j7, callback);
+        }
+    }
+
+    public final void getLaterWatch(final NetResultCallback<BaseResponse<LaterWatchWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getLaterWatch().enqueue(new Callback<BaseResponse<LaterWatchWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getLaterWatch.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<LaterWatchWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<LaterWatchWrapper>> call, Response<BaseResponse<LaterWatchWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<LaterWatchWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getLiveCategoryDetailList(long j7, long j8, int i4, final NetResultCallback<BaseResponse<LiveCategoryDetailListWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getLiveCategoryDetailList("https://api.live.bilibili.com/room/v3/area/getRoomList", "web", j8, j7, i4).enqueue(new Callback<BaseResponse<LiveCategoryDetailListWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getLiveCategoryDetailList.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<LiveCategoryDetailListWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<LiveCategoryDetailListWrapper>> call, Response<BaseResponse<LiveCategoryDetailListWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<LiveCategoryDetailListWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getLiveChatRoomUrl(long j7, final NetResultCallback<BaseResponse<ChatRoomWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        HashMap<String, String> map = new HashMap<>();
+        map.put("id", String.valueOf(j7));
+        map.put("type", "0");
+        this.netService.getLiveChatRoomUrlWithWbi(this.wbiGenerator.generatorWbi(map, this.wbiImageKey, this.wbiSubKey)).enqueue(new Callback<BaseResponse<ChatRoomWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getLiveChatRoomUrl.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<ChatRoomWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<ChatRoomWrapper>> call, Response<BaseResponse<ChatRoomWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<ChatRoomWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getLiveList(final NetResultCallback<BaseResponse<LiveListWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getLiveList("https://api.live.bilibili.com/xlive/web-interface/v1/index/getList", "web").enqueue(new Callback<BaseResponse<LiveListWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getLiveList.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<LiveListWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<LiveListWrapper>> call, Response<BaseResponse<LiveListWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<LiveListWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getLiveUrl(long j7, int i4, final NetResultCallback<BaseResponse<LivePlayUrlDataModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getLivePlayInfo("https://api.live.bilibili.com/room/v1/Room/playUrl", j7, "web", i4).enqueue(new Callback<BaseResponse<LivePlayUrlDataModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getLiveUrl.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<LivePlayUrlDataModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<LivePlayUrlDataModel>> call, Response<BaseResponse<LivePlayUrlDataModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<LivePlayUrlDataModel>) response.body());
+            }
+        });
+    }
+
+    public final void getMyFollowingSeries(int i4, int i7, int i8, long j7, final NetResultCallback<BaseResponse<MyFollowingResponseWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getMyFollowingSeries(i4, 0, i7, i8, j7, System.currentTimeMillis()).enqueue(new Callback<BaseResponse<MyFollowingResponseWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.getMyFollowingSeries.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<MyFollowingResponseWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<MyFollowingResponseWrapper>> call, Response<BaseResponse<MyFollowingResponseWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<MyFollowingResponseWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void getQRLoginInfo(final NetResultCallback<BaseResponse<ScanQrModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getSignInQrCode("https://passport.bilibili.com/x/passport-login/web/qrcode/generate").enqueue(new Callback<BaseResponse<ScanQrModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getQRLoginInfo.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<ScanQrModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<ScanQrModel>> call, Response<BaseResponse<ScanQrModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<ScanQrModel>) response.body());
+            }
+        });
+    }
+
+    public final void getRanking(int i4, final NetResultCallback<BaseResponse<ListDataModel<VideoModel>>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getRanking(i4, "all").enqueue(new Callback<BaseResponse<ListDataModel<VideoModel>>>() { // from class: tv.bbll.revive.network.NetworkManager.getRanking.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<ListDataModel<VideoModel>>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<ListDataModel<VideoModel>>> call, Response<BaseResponse<ListDataModel<VideoModel>>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<ListDataModel<VideoModel>>) response.body());
+            }
+        });
+    }
+
+    public final void getRecommendVideos(int i4, int i7, final NetResultCallback<BaseResponse<RecommendListDataModel<VideoModel>>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getRecommendList(i4, i7, "V1", i4, 1).enqueue(new Callback<BaseResponse<RecommendListDataModel<VideoModel>>>() { // from class: tv.bbll.revive.network.NetworkManager.getRecommendVideos.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<RecommendListDataModel<VideoModel>>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<RecommendListDataModel<VideoModel>>> call, Response<BaseResponse<RecommendListDataModel<VideoModel>>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<RecommendListDataModel<VideoModel>>) response.body());
+            }
+        });
+    }
+
+    public final void getRelatedVideo(Long l7, String str, final NetResultCallback<BaseResponse<List<VideoModel>>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getRelated(l7, str).enqueue(new Callback<BaseResponse<List<VideoModel>>>() { // from class: tv.bbll.revive.network.NetworkManager.getRelatedVideo.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<List<VideoModel>>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<List<VideoModel>>> call, Response<BaseResponse<List<VideoModel>>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<List<VideoModel>>) response.body());
+            }
+        });
+    }
+
+    public final void getSearchHotWord(final NetResultCallback<HotWordWrapper> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.retrieveHotWordForSearch("https://s.search.bilibili.com/main/hotword").enqueue(new Callback<HotWordWrapper>() { // from class: tv.bbll.revive.network.NetworkManager.getSearchHotWord.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<HotWordWrapper> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<HotWordWrapper> call, Response<HotWordWrapper> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((HotWordWrapper) response.body());
+            }
+        });
+    }
+
+    public final void getSeriesTimeLine(final NetResultCallback<GetTimeLineWrapper> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getSeriesTimeLine(1, 6, 6).enqueue(new Callback<GetTimeLineWrapper>() { // from class: tv.bbll.revive.network.NetworkManager.getSeriesTimeLine.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<GetTimeLineWrapper> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<GetTimeLineWrapper> call, Response<GetTimeLineWrapper> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((GetTimeLineWrapper) response.body());
+            }
+        });
+    }
+
+    public final void getUserDetailInfo(final NetResultCallback<BaseResponse<UserDetailInfoModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getUserDetailInfo().enqueue(new Callback<BaseResponse<UserDetailInfoModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getUserDetailInfo.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<UserDetailInfoModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<UserDetailInfoModel>> call, Response<BaseResponse<UserDetailInfoModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<UserDetailInfoModel>) response.body());
+            }
+        });
+    }
+
+    public final void getUserDynamic(String userId, int i4, int i7, final NetResultCallback<BaseResponse<UserDynamicResponse>> callback) {
+        Intrinsics.checkNotNullParameter(userId, "userId");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getUserDynamic(userId, i4, i7).enqueue(new Callback<BaseResponse<UserDynamicResponse>>() { // from class: tv.bbll.revive.network.NetworkManager.getUserDynamic.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<UserDynamicResponse>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<UserDynamicResponse>> call, Response<BaseResponse<UserDynamicResponse>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<UserDynamicResponse>) response.body());
+            }
+        });
+    }
+
+    public final void getUserStat(final NetResultCallback<BaseResponse<UserStatModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getUserStat().enqueue(new Callback<BaseResponse<UserStatModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getUserStat.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<UserStatModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<UserStatModel>> call, Response<BaseResponse<UserStatModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<UserStatModel>) response.body());
+            }
+        });
+    }
+
+    public final void getVideoDetail(Long l7, String str, final NetResultCallback<BaseResponse<VideoDetailModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        if (TextUtils.isEmpty(str)) {
+            str = null;
+        } else {
+            l7 = null;
+        }
+        this.netService.getVideoDetail(l7, str).enqueue(new Callback<BaseResponse<VideoDetailModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoDetail.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<VideoDetailModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<VideoDetailModel>> call, Response<BaseResponse<VideoDetailModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<VideoDetailModel>) response.body());
+            }
+        });
+    }
+
+    public final void getVideoEpisodes(Long l7, Long l8, final NetResultCallback<Base2Response<EpisodesDetailModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.getVideoEpisodes(l7, l8).enqueue(new Callback<Base2Response<EpisodesDetailModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoEpisodes.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<Base2Response<EpisodesDetailModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<Base2Response<EpisodesDetailModel>> call, Response<Base2Response<EpisodesDetailModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((Base2Response<EpisodesDetailModel>) response.body());
+            }
+        });
+    }
+
+    public final void getVideoPlayInfo(Long l7, String str, long j7, int i4, int i7, int i8, final NetResultCallback<BaseResponse<PlayInfoModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        String str2 = null;
+        if (!arrayList.isEmpty()) {
+            for (Cookie c0937j : arrayList) {
+                if (Intrinsics.areEqual(c0937j.name(), "SESSDATA")) {
+                    str2 = c0937j.value();
+                }
+            }
+        }
+        this.netService.getVideoPlayInfo(l7, str, j7, i4, i7, i8, 0, str2).enqueue(new Callback<BaseResponse<PlayInfoModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoPlayInfo.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<PlayInfoModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<PlayInfoModel>> call, Response<BaseResponse<PlayInfoModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<PlayInfoModel>) response.body());
+            }
+        });
+    }
+
+    public final void getVideoPlayPgcInfo(Long l7, String str, Long l8, Long l9, int i4, int i7, int i8, final NetResultCallback<Base2Response<PlayInfoModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        String str2 = null;
+        if (!arrayList.isEmpty()) {
+            for (Cookie c0937j : arrayList) {
+                if (Intrinsics.areEqual(c0937j.name(), "SESSDATA")) {
+                    str2 = c0937j.value();
+                }
+            }
+        }
+        this.netService.getVideoPlayPgcInfo(l7, str, l8, l9, i4, i7, i8, 0, str2, "BROWSER", 0).enqueue(new Callback<Base2Response<PlayInfoModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoPlayPgcInfo.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<Base2Response<PlayInfoModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<Base2Response<PlayInfoModel>> call, Response<Base2Response<PlayInfoModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((Base2Response<PlayInfoModel>) response.body());
+            }
+        });
+    }
+
+    public final void getVideoPv(Long l7, String str, final NetResultCallback<BaseResponse<List<VideoPvModel>>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ApiService apiService = this.netService;
+        if (l7 != null && l7.longValue() == 0) {
+            l7 = null;
+        }
+        if (TextUtils.isEmpty(str)) {
+            str = null;
+        }
+        apiService.getVideoPv(l7, str).enqueue(new Callback<BaseResponse<List<VideoPvModel>>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoPv.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<List<VideoPvModel>>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<List<VideoPvModel>>> call, Response<BaseResponse<List<VideoPvModel>>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<List<VideoPvModel>>) response.body());
+            }
+        });
+    }
+
+    public final void getWatchingNumber(Long l7, String str, long j7, final NetResultCallback<BaseResponse<WatchingTotalNumberModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.watchingTotalNumber(l7, str, j7).enqueue(new Callback<BaseResponse<WatchingTotalNumberModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getWatchingNumber.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<WatchingTotalNumberModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<WatchingTotalNumberModel>> call, Response<BaseResponse<WatchingTotalNumberModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<WatchingTotalNumberModel>) response.body());
+            }
+        });
+    }
+
+    public final void giveCoin(Long l7, String str, int i4, final NetResultCallback<BaseResponse<GiveCoinResultModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str2 = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str2 = c0937j.value();
+            }
+        }
+        this.netService.giveCoin(l7, str, i4, 1, str2).enqueue(new Callback<BaseResponse<GiveCoinResultModel>>() { // from class: tv.bbll.revive.network.NetworkManager.giveCoin.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<GiveCoinResultModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<GiveCoinResultModel>> call, Response<BaseResponse<GiveCoinResultModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<GiveCoinResultModel>) response.body());
+            }
+        });
+    }
+
+    public final void hasGiveCoin(Long l7, String str, final NetResultCallback<BaseResponse<CheckGiveCoinModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.hasGiveCoin(l7, str).enqueue(new Callback<BaseResponse<CheckGiveCoinModel>>() { // from class: tv.bbll.revive.network.NetworkManager.hasGiveCoin.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<CheckGiveCoinModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<CheckGiveCoinModel>> call, Response<BaseResponse<CheckGiveCoinModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<CheckGiveCoinModel>) response.body());
+            }
+        });
+    }
+
+    public final void hasLike(Long l7, String str, final NetResultCallback<BaseResponse<Integer>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        this.netService.hasLike(l7, str).enqueue(new Callback<BaseResponse<Integer>>() { // from class: tv.bbll.revive.network.NetworkManager.hasLike.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<Integer>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<Integer>> call, Response<BaseResponse<Integer>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<Integer>) response.body());
+            }
+        });
+    }
+
+    public final void like(Long l7, String str, int i4, final NetResultCallback<BaseResponse<Integer>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str2 = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str2 = c0937j.value();
+            }
+        }
+        this.netService.like(l7, str, i4, str2).enqueue(new Callback<BaseResponse<Integer>>() { // from class: tv.bbll.revive.network.NetworkManager.like.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<Integer>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<Integer>> call, Response<BaseResponse<Integer>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<Integer>) response.body());
+            }
+        });
+    }
+
+    public final void loadCookie() {
+        this.cookieCache.addAll(this.cookiePersistor.loadAll());
+    }
+
+    public final void playHeartbeat(VideoModel model, long j7, long j8, int i4, long j9, int i7, final NetResultCallback<BaseResponse<String>> callback) {
+        boolean z7;
+        Intrinsics.checkNotNullParameter(model, "model");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        FormBody.Builder vVar = new FormBody.Builder();
+        boolean z8 = true;
+        if (TextUtils.isEmpty(model.getBvid())) {
+            z7 = false;
+        } else {
+            vVar.add("bvid", model.getBvid());
+            z7 = true;
+        }
+        if (model.getAid() != 0) {
+            vVar.add("aid", String.valueOf(model.getAid()));
+        } else {
+            z8 = z7;
+        }
+        if (!z8) {
+            callback.onFailure(new Throwable("Missing id"));
+            return;
+        }
+        if (model.getCid() != 0) {
+            vVar.add("cid", String.valueOf(model.getCid()));
+        }
+        if (model.getEpid() != 0) {
+            vVar.add("epid", String.valueOf(model.getEpid()));
+        }
+        if (model.getSid() != 0) {
+            vVar.add("sid", String.valueOf(model.getSid()));
+        }
+        if (j7 != 0) {
+            vVar.add("mid", String.valueOf(j7));
+        }
+        vVar.add("played_time", String.valueOf(j8));
+        vVar.add("realtime", String.valueOf(j8));
+        vVar.add("start_ts", String.valueOf(j9));
+        vVar.add("type", (model.getEpid() == 0 && model.getSid() == 0) ? "3" : "4");
+        if (i7 != 0) {
+            vVar.add("sub_type", String.valueOf(i7));
+        }
+        vVar.add("refer_url", "https://www.bilibili.com/");
+        vVar.add("play_type", String.valueOf(i4));
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str = c0937j.value();
+            }
+        }
+        if (!TextUtils.isEmpty(str)) {
+            vVar.add("csrf", str);
+        }
+        this.netService.playVideoHeartbeat(vVar.build()).enqueue(new Callback<BaseResponse<String>>() { // from class: tv.bbll.revive.network.NetworkManager.playHeartbeat.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<String>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<String>> call, Response<BaseResponse<String>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<String>) response.body());
+            }
+        });
+    }
+
+    public final void searchByTypeWbi(SearchType searchType, String keyword, int i4, String order, final NetResultCallback<BaseResponse<SearchResponseWrapper>> callback) {
+        Intrinsics.checkNotNullParameter(searchType, "searchType");
+        Intrinsics.checkNotNullParameter(keyword, "keyword");
+        Intrinsics.checkNotNullParameter(order, "order");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        HashMap<String, String> map = new HashMap<>();
+        map.put("search_type", searchType.getValue());
+        map.put("keyword", keyword);
+        map.put("order", order);
+        map.put("web_location", "1430654");
+        map.put("duration", "0");
+        map.put("tids", "0");
+        map.put("page", String.valueOf(i4));
+        map.put("page_size", "20");
+        map.put("platform", "pc");
+        map.put("highlight", "0");
+        this.netService.searchByTypeWbi(this.wbiGenerator.generatorWbi(map, this.wbiImageKey, this.wbiSubKey)).enqueue(new Callback<BaseResponse<SearchResponseWrapper>>() { // from class: tv.bbll.revive.network.NetworkManager.searchByTypeWbi.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<SearchResponseWrapper>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<SearchResponseWrapper>> call, Response<BaseResponse<SearchResponseWrapper>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<SearchResponseWrapper>) response.body());
+            }
+        });
+    }
+
+    public final void setWbiInfo(WbiImage wbiImage) {
+        Intrinsics.checkNotNullParameter(wbiImage, "wbiImage");
+        if (!TextUtils.isEmpty(wbiImage.getImg_url())) {
+            int iA = wbiImage.getImg_url().indexOf("wbi/", 0);
+            String strSubstring = wbiImage.getImg_url().substring(iA + 4, wbiImage.getImg_url().indexOf(".", iA));
+            Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
+            this.wbiImageKey = strSubstring;
+        }
+        if (TextUtils.isEmpty(wbiImage.getSub_url())) {
+            return;
+        }
+        int iA2 = wbiImage.getSub_url().indexOf("wbi/", 0);
+        String strSubstring2 = wbiImage.getSub_url().substring(iA2 + 4, wbiImage.getSub_url().indexOf(".", iA2));
+        Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
+        this.wbiSubKey = strSubstring2;
+    }
+
+    public final void signOut(final NetResultCallback<BaseResponse<SignOutModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str = c0937j.value();
+            }
+        }
+        if (TextUtils.isEmpty(str)) {
+            callback.onFailure(new Throwable("Missing bilibili csrf"));
+            return;
+        }
+        RequestBody body = RequestBody.create("biliCSRF=" + str, MediaType.parse("application/x-www-form-urlencoded; charset=utf-8"));
+        this.netService.signOut("https://passport.bilibili.com/login/exit/v2", body).enqueue(new Callback<BaseResponse<SignOutModel>>() { // from class: tv.bbll.revive.network.NetworkManager.signOut.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<SignOutModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<SignOutModel>> call, Response<BaseResponse<SignOutModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<SignOutModel>) response.body());
+            }
+        });
+    }
+
+    public final void tripleAction(Long l7, String str, final NetResultCallback<BaseResponse<TripleActionResultModel>> callback) {
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str2 = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str2 = c0937j.value();
+            }
+        }
+        this.netService.tripleAction(l7, str, str2).enqueue(new Callback<BaseResponse<TripleActionResultModel>>() { // from class: tv.bbll.revive.network.NetworkManager.tripleAction.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseResponse<TripleActionResultModel>> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseResponse<TripleActionResultModel>> call, Response<BaseResponse<TripleActionResultModel>> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseResponse<TripleActionResultModel>) response.body());
+            }
+        });
+    }
+
+    public final void userRelationModify(String targetMid, int i4, final NetResultCallback<BaseBaseResponse> callback) {
+        Intrinsics.checkNotNullParameter(targetMid, "targetMid");
+        Intrinsics.checkNotNullParameter(callback, "callback");
+        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
+        if (arrayList.isEmpty()) {
+            callback.onFailure(new Throwable("No cookies"));
+            return;
+        }
+        String str = "";
+        for (Cookie c0937j : arrayList) {
+            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
+                str = c0937j.value();
+            }
+        }
+        FormBody.Builder vVar = new FormBody.Builder();
+        vVar.add("fid", targetMid);
+        vVar.add("act", String.valueOf(i4));
+        vVar.add("csrf", str);
+        vVar.add("re_src", "14");
+        this.netService.userRelationModify(vVar.build()).enqueue(new Callback<BaseBaseResponse>() { // from class: tv.bbll.revive.network.NetworkManager.userRelationModify.1
+            @Override // retrofit2.Callback
+            public void onFailure(Call<BaseBaseResponse> call, Throwable t7) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(t7, "t");
+                callback.onFailure(t7);
+            }
+
+            @Override // retrofit2.Callback
+            public void onResponse(Call<BaseBaseResponse> call, Response<BaseBaseResponse> response) {
+                Intrinsics.checkNotNullParameter(call, "call");
+                Intrinsics.checkNotNullParameter(response, "response");
+                callback.onResponse((BaseBaseResponse) response.body());
+            }
+        });
+    }
+}

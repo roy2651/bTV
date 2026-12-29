@@ -1,0 +1,25 @@
+package tv.bbll.revive.network.response;
+
+import tv.bbll.revive.model.lane.LaneItemModel;
+import java.io.Serializable;
+import java.util.List;
+import com.google.gson.annotations.SerializedName;
+
+/* JADX INFO: loaded from: classes.dex */
+public final class GetAllSeriesWrapper implements Serializable {
+
+    @SerializedName("list")
+    private List<LaneItemModel> list;
+
+    public final List<LaneItemModel> getList() {
+        return this.list;
+    }
+
+    public final void setList(List<LaneItemModel> list) {
+        this.list = list;
+    }
+
+    public String toString() {
+        return new StringBuilder("GetAllSeriesWrapper(list=").append(this.list).append(')').toString();
+    }
+}

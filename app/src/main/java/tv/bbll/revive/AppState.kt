@@ -1,0 +1,76 @@
+package tv.bbll.revive
+
+import tv.bbll.revive.util.PrefUtil
+
+/**
+ * Global application state and cached user profile/preferences (restored from p020c5.d).
+ */
+class AppState {
+    @JvmField var isLogin: Boolean = false
+    @JvmField var isVip: Boolean = false
+    @JvmField var avatar: String = ""
+    @JvmField var nickname: String = ""
+    @JvmField var userMid: Long = 0L
+    @JvmField var userLevel: Int = 0
+    @JvmField var userVip: String = ""
+    @JvmField var coinMoney: Float = 0.0f
+    @JvmField var defaultFavoriteId: Long = 0L
+    @JvmField var screenWidth: Int = 1920
+    @JvmField var screenHeight: Int = 1080
+
+    init {
+        val app = AppController.instance
+        avatar = PrefUtil.getString(app, "avatar")
+        nickname = PrefUtil.getString(app, "nickname")
+        userMid = PrefUtil.getLong(app, "user_mid", 0L)
+        userLevel = PrefUtil.getInt(app, "user_level", 0)
+        userVip = PrefUtil.getString(app, "user_vip")
+        coinMoney = PrefUtil.getFloat(app, "coinMoney", 0.0f)
+    }
+
+    fun saveUser(
+        mid: Long,
+        nickname: String,
+        avatar: String,
+        level: Int,
+        vipLabel: String,
+        isVip: Boolean = this.isVip,
+        coinMoney: Float = this.coinMoney
+    ) {
+        if (this.userMid != mid) defaultFavoriteId = 0L
+        this.isLogin = mid > 0L
+        this.userMid = mid
+        this.nickname = nickname
+        this.avatar = avatar
+        this.userLevel = level
+        this.userVip = vipLabel
+        this.isVip = isVip
+        this.coinMoney = coinMoney
+        val app = AppController.instance
+        PrefUtil.putLong(app, "user_mid", mid)
+        PrefUtil.putString(app, "nickname", nickname)
+        PrefUtil.putString(app, "avatar", avatar)
+        PrefUtil.putInt(app, "user_level", level)
+        PrefUtil.putString(app, "user_vip", vipLabel)
+        PrefUtil.putFloat(app, "coinMoney", coinMoney)
+    }
+
+    fun clearUser() {
+        defaultFavoriteId = 0L
+        avatar = ""
+        nickname = ""
+        userMid = 0L
+        userLevel = 0
+        userVip = ""
+        coinMoney = 0.0f
+        isLogin = false
+        isVip = false
+        val app = AppController.instance
+        PrefUtil.putString(app, "avatar", "")
+        PrefUtil.putString(app, "nickname", "")
+        PrefUtil.putLong(app, "user_mid", 0L)
+        PrefUtil.putInt(app, "user_level", 0)
+        PrefUtil.putString(app, "user_vip", "")
+        PrefUtil.putFloat(app, "coinMoney", 0.0f)
+    }
+}
