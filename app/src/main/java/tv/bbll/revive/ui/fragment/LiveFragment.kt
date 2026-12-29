@@ -156,7 +156,7 @@ class LiveFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
                     item.roomId,
                     item.title,
                     item.upName,
-                    item.bvid // we store upMid in bvid for live items
+                    item.upMid
                 )
             }
             recyclerView.adapter = adapter

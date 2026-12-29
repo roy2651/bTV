@@ -13,17 +13,17 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import tv.bbll.revive.AppState
 import tv.bbll.revive.R
-import tv.bbll.revive.model.user.ScanQrModel
-import tv.bbll.revive.model.user.SignInResultModel
-import tv.bbll.revive.network.NetResultCallback
 import tv.bbll.revive.network.NetworkManager
-import tv.bbll.revive.network.response.BaseResponse
+import tv.bbll.revive.network.QrLoginSession
 import tv.bbll.revive.ui.MainActivity
-import org.koin.android.ext.android.inject
 
 class SignInFragment : Fragment() {
 
@@ -35,6 +35,7 @@ class SignInFragment : Fragment() {
     private lateinit var statusText: TextView
     private lateinit var checkButton: Button
 
+    private var login: QrLoginSession? = null
     private var requestPending = false
     private var qrcodeKey: String = ""
     private val handler = Handler(Looper.getMainLooper())
@@ -78,81 +79,94 @@ class SignInFragment : Fragment() {
         requestPending = true
         progressBar.visibility = View.VISIBLE
         statusText.text = "正在获取登录二维码..."
-        networkManager.getQRLoginInfo(object : NetResultCallback<BaseResponse<ScanQrModel>> {
-            override fun onResponse(response: BaseResponse<ScanQrModel>?) {
-                requestPending = false
-                if (!isAdded || view == null) return
-                progressBar.visibility = View.GONE
-                val data = response?.data
-                if (data == null || data.url.isNullOrEmpty() || data.qrcode_key.isNullOrEmpty()) {
-                    statusText.text = "获取二维码失败，请重试"
-                    return
-                }
-                checkButton.setText(R.string.button_check_scan_result)
-                qrcodeKey = data.qrcode_key.orEmpty()
-                qrImage.setImageBitmap(createQrBitmap(data.url, 512))
-                statusText.text = "请使用哔哩哔哩 App 扫码登录"
-                handler.removeCallbacks(pollRunnable)
-                handler.postDelayed(pollRunnable, 3000L)
+        val attempt = networkManager.beginQrLogin()
+        login = attempt
+        viewLifecycleOwner.lifecycleScope.launch {
+            val data = try {
+                attempt.generate()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-
-            override fun onFailure(th: Throwable?) {
-                requestPending = false
-                if (!isAdded || view == null) return
-                progressBar.visibility = View.GONE
-                statusText.text = "网络异常: ${th?.message}"
+            if (!isCurrent(attempt)) return@launch
+            requestPending = false
+            progressBar.visibility = View.GONE
+            if (data == null || data.url.isNullOrEmpty() || data.qrcode_key.isNullOrEmpty()) {
+                statusText.text = "获取二维码失败，请重试"
+                return@launch
             }
-        })
+            checkButton.setText(R.string.button_check_scan_result)
+            qrcodeKey = data.qrcode_key.orEmpty()
+            qrImage.setImageBitmap(createQrBitmap(data.url, 512))
+            statusText.text = "请使用哔哩哔哩 App 扫码登录"
+            handler.removeCallbacks(pollRunnable)
+            handler.postDelayed(pollRunnable, 3000L)
+        }
     }
 
+    private fun isCurrent(attempt: QrLoginSession): Boolean =
+        login === attempt && isAdded && view != null && parentFragmentManager.findFragmentById(id) === this
+
     private fun checkScanResult() {
-        if (requestPending) return
+        val attempt = login ?: return
+        if (requestPending || !isCurrent(attempt)) return
         handler.removeCallbacks(pollRunnable)
         requestPending = true
-        networkManager.checkSignInResult(qrcodeKey, object : NetResultCallback<BaseResponse<SignInResultModel>> {
-            override fun onResponse(response: BaseResponse<SignInResultModel>?) {
-                requestPending = false
-                if (!isAdded || view == null) return
-                val result = response?.data
-                if (result == null) {
-                    statusText.text = "未获取到扫码状态，按确认键重试"
-                    return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val response = try {
+                attempt.poll(qrcodeKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (isCurrent(attempt)) {
+                    requestPending = false
+                    handler.postDelayed(pollRunnable, 4000L)
                 }
-                when (result.code) {
-                    0 -> {
-                        requestPending = true
-                        statusText.text = "登录成功！"
-                        appState.isLogin = true
-                        handler.removeCallbacks(pollRunnable)
-                        (activity as? MainActivity)?.onLoginSuccess()
+                return@launch
+            }
+            if (!isCurrent(attempt)) return@launch
+            requestPending = false
+            val result = response?.data
+            if (response == null || result == null || response.code != 0) {
+                statusText.text = "未获取到扫码状态，按确认键重试"
+                return@launch
+            }
+            when (result.code) {
+                0 -> {
+                    if (!networkManager.completeQrLogin(attempt, response)) {
+                        expireQrCode("登录会话已失效，点击刷新")
+                        return@launch
                     }
-                    86101 -> {
-                        statusText.text = "等待扫码..."
-                        handler.postDelayed(pollRunnable, 3000L)
-                    }
-                    86090 -> {
-                        statusText.text = "已扫码，请在手机上确认登录"
-                        handler.postDelayed(pollRunnable, 2000L)
-                    }
-                    86038 -> {
-                        statusText.text = "二维码已过期，点击刷新"
-                        qrImage.setImageDrawable(null)
-                        checkButton.text = "刷新二维码"
-                        qrcodeKey = ""
-                    }
-                    else -> {
-                        statusText.text = result.message ?: "状态码: ${result.code}"
-                        handler.postDelayed(pollRunnable, 3000L)
-                    }
+                    requestPending = true
+                    statusText.text = "登录成功！"
+                    appState.clearUser()
+                    handler.removeCallbacks(pollRunnable)
+                    (activity as? MainActivity)?.onLoginSuccess()
+                }
+                86101 -> {
+                    statusText.text = "等待扫码..."
+                    handler.postDelayed(pollRunnable, 3000L)
+                }
+                86090 -> {
+                    statusText.text = "已扫码，请在手机上确认登录"
+                    handler.postDelayed(pollRunnable, 2000L)
+                }
+                86038 -> expireQrCode("二维码已过期，点击刷新")
+                else -> {
+                    statusText.text = result.message ?: "状态码: ${result.code}"
+                    handler.postDelayed(pollRunnable, 3000L)
                 }
             }
+        }
+    }
 
-            override fun onFailure(th: Throwable?) {
-                requestPending = false
-                if (!isAdded || view == null) return
-                handler.postDelayed(pollRunnable, 4000L)
-            }
-        })
+    private fun expireQrCode(message: String) {
+        statusText.text = message
+        qrImage.setImageDrawable(null)
+        checkButton.text = "刷新二维码"
+        qrcodeKey = ""
+        login = null
     }
 
     private fun createQrBitmap(content: String, size: Int): Bitmap {
@@ -171,6 +185,7 @@ class SignInFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        login = null
         qrcodeKey = ""
         requestPending = false
         handler.removeCallbacksAndMessages(null)

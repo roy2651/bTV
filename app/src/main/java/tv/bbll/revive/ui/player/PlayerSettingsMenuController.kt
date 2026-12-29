@@ -28,6 +28,7 @@ class PlayerSettingsMenuController(
         fun onSubtitleToggled(enabled: Boolean)
         fun onSubtitleFontSizeChanged(size: Int)
         fun onCodecOrAudioChanged()
+        fun onContinuationSelected(type: Int)
         fun onPlaySettingsChanged()
         fun isDanmakuEnabled(): Boolean
         fun onDanmakuToggled(enabled: Boolean)
@@ -381,7 +382,7 @@ class PlayerSettingsMenuController(
                 settingView.pushSubMenu("播放完成后", opts.mapIndexed { idx, label ->
                     MyPlayerSettingView.Option(label, isChecked = (idx == curIdx)) {
                         appPrefs.continuationPlayType = idx
-                        callbacks.onPlaySettingsChanged()
+                        callbacks.onContinuationSelected(idx)
                         settingView.popOrHide()
                     }
                 }, curIdx)

@@ -17,6 +17,7 @@ class PlayerKeyDispatcher(
     private val relatedControllerProvider: () -> PlayerRelatedController?,
     private val commentsControllerProvider: () -> PlayerCommentsController?,
     private val skipClipControllerProvider: () -> SkipClipController?,
+    private val onRetryFailedPlayback: () -> Boolean,
     private val onTogglePlayPause: () -> Unit,
     private val onOpenSettingsMenu: () -> Unit,
     private val onToggleRelated: () -> Unit,
@@ -53,6 +54,8 @@ class PlayerKeyDispatcher(
         return when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                 if (!ctrl.isControllerVisible()) {
+                    // Only an unobstructed error prompt owns the confirm key.
+                    if (onRetryFailedPlayback()) return true
                     onTogglePlayPause()
                     ctrl.show()
                     true

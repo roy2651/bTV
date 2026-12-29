@@ -13,8 +13,11 @@ public final class HistoryModel implements Serializable {
     @SerializedName("dt")
     private int dt;
 
-    @SerializedName("epid")
+    @SerializedName(value = "epid", alternate = {"ep_id"})
     private long epid;
+
+    @SerializedName("season_id")
+    private long seasonId;
 
     @SerializedName("oid")
     private long oid;
@@ -49,6 +52,10 @@ public final class HistoryModel implements Serializable {
 
     public final long getEpid() {
         return this.epid;
+    }
+
+    public final long getSeasonId() {
+        return this.seasonId;
     }
 
     public final long getOid() {

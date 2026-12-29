@@ -31,8 +31,11 @@ public final class SearchItemModel implements Serializable {
     @SerializedName("online")
     private long online;
 
-    @SerializedName("pgc_season_id")
+    @SerializedName(value = "pgc_season_id", alternate = {"season_id"})
     private long pgc_season_id;
+
+    @SerializedName(value = "ep_id", alternate = {"epid", "episode_id"})
+    private long epId;
 
     @SerializedName("play")
     private long play;
@@ -175,6 +178,10 @@ public final class SearchItemModel implements Serializable {
 
     public final long getPgc_season_id() {
         return this.pgc_season_id;
+    }
+
+    public final long getEpId() {
+        return this.epId;
     }
 
     public final String getPic() {

@@ -15,17 +15,8 @@ internal class PlayerHeartbeatReporter(
     private val networkManager: NetworkManager,
     private val appState: AppState,
     private val isLiveProvider: () -> Boolean,
-    private val mediaProvider: () -> MediaSnapshot
+    private val mediaProvider: () -> PlaybackMedia?
 ) {
-    data class MediaSnapshot(
-        val aid: Long,
-        val bvid: String,
-        val cid: Long,
-        val epId: Long,
-        val seasonId: Long,
-        val title: String
-    )
-
     private var playStartTsSec: Long = System.currentTimeMillis() / 1000L
     private var initialHistoryReportedForCid: Long = 0L
     private var lastHeartbeatElapsedMs: Long = 0L
@@ -41,7 +32,7 @@ internal class PlayerHeartbeatReporter(
 
     fun reportProgress(seconds: Long, force: Boolean = false) {
         if (isLiveProvider() || !appState.isLogin) return
-        val media = mediaProvider()
+        val media = mediaProvider() ?: return
         if ((media.aid <= 0L && media.bvid.isEmpty()) || media.cid <= 0L) return
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastHeartbeatElapsedMs < MIN_INTERVAL_MS) return

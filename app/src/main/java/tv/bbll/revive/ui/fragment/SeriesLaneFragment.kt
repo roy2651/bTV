@@ -35,6 +35,7 @@ import java.util.regex.Pattern
 class SeriesLaneFragment : Fragment() {
 
     private val networkManager: NetworkManager by inject()
+    private val pgcLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var laneAdapter: SeriesLaneAdapter
@@ -224,7 +225,7 @@ class SeriesLaneFragment : Fragment() {
                                     badgeText = it.badge_info?.text.orEmpty(),
                                     badgeColorHex = it.badge_info?.bg_color.orEmpty(),
                                     seasonId = it.season_id,
-                                    aid = it.oid
+                                    epId = it.epId
                                 )
                             }
                         val title = mod.title.orEmpty().trim()
@@ -254,13 +255,7 @@ class SeriesLaneFragment : Fragment() {
     }
 
     private fun openSeriesCard(card: SeriesPosterCard) {
-        PgcEpisodeLauncher.openSeasonOrAid(
-            fragment = this,
-            networkManager = networkManager,
-            seasonId = card.seasonId,
-            fallbackAid = card.aid,
-            title = card.title
-        )
+        pgcLauncher.open(card.seasonId, card.title, card.epId)
     }
 
     companion object {

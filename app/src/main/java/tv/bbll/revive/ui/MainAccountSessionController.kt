@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import tv.bbll.revive.AppState
 import tv.bbll.revive.data.account.AccountManager
+import tv.bbll.revive.data.account.AccountSessionState
 import tv.bbll.revive.model.user.UserDetailInfoModel
 import tv.bbll.revive.network.NetResultCallback
 import tv.bbll.revive.network.NetworkManager
@@ -16,7 +17,7 @@ import tv.bbll.revive.ui.dialog.AccountSwitchDialog
  * snapshot/switch/restore state for [MainActivity].
  *
  * Invariant: adding a new account clears ONLY local cookies via [NetworkManager.clearLocalCookies]
- * (never server-side sign-out) and remembers [pendingRestoreAccount] so cancelling sign-in
+ * (never server-side sign-out) and remembers the previous account ID so cancelling sign-in
  * restores the prior session intact.
  */
 internal class MainAccountSessionController(
@@ -30,16 +31,14 @@ internal class MainAccountSessionController(
     private val onAccountSwitched: () -> Unit,
     private val onSignedOutComplete: () -> Unit
 ) {
-    private var sessionGeneration = 0L
-    private var pendingRestoreAccount: AccountManager.SavedAccount? = null
+    private val session = AccountSessionState()
 
     fun hasSavedAccounts(): Boolean = accountManager.listAccounts().isNotEmpty()
 
-    fun hasPendingRestoreAccount(): Boolean = pendingRestoreAccount != null
+    fun hasPendingRestoreAccount(): Boolean = session.pendingMid != null
 
     fun clearPendingRestoreAccount() {
-        sessionGeneration++
-        pendingRestoreAccount = null
+        session.changed()
     }
 
     fun initSession() {
@@ -54,10 +53,12 @@ internal class MainAccountSessionController(
     }
 
     fun refreshUserProfile(onDone: (() -> Unit)? = null) {
-        val generation = sessionGeneration
+        val generation = session.generation
+        val client = networkManager.httpClient
+        fun isCurrent() = isHostAlive() && generation == session.generation && client === networkManager.httpClient
         networkManager.getUserDetailInfo(object : NetResultCallback<BaseResponse<UserDetailInfoModel>> {
             override fun onResponse(response: BaseResponse<UserDetailInfoModel>?) {
-                if (!isHostAlive() || generation != sessionGeneration) return
+                if (!isCurrent()) return
                 val info = response?.data
                 if (info?.wbi_img != null) {
                     networkManager.setWbiInfo(info.wbi_img)
@@ -79,13 +80,13 @@ internal class MainAccountSessionController(
                 } else if (response?.code == -101) {
                     appState.clearUser()
                 }
-                if (!isHostAlive() || generation != sessionGeneration) return
+                if (!isCurrent()) return
                 onAvatarChanged(appState.avatar)
                 onDone?.invoke()
             }
 
             override fun onFailure(th: Throwable?) {
-                if (!isHostAlive() || generation != sessionGeneration) return
+                if (!isCurrent()) return
                 onAvatarChanged(appState.avatar)
                 onDone?.invoke()
             }
@@ -116,19 +117,15 @@ internal class MainAccountSessionController(
             currentMid = if (appState.isLogin) appState.userMid else 0L,
             onSwitchAccount = { target -> switchToAccount(target) },
             onAddAccount = {
-                sessionGeneration++
                 saveCurrentAccountSnapshot()
-                pendingRestoreAccount = if (appState.isLogin && appState.userMid > 0L) {
-                    accountManager.listAccounts().firstOrNull { it.mid == appState.userMid }
-                } else {
-                    null
-                }
+                session.beginAdding(if (appState.isLogin) appState.userMid else 0L)
                 networkManager.clearLocalCookies()
                 appState.clearUser()
                 onAvatarChanged(null)
                 onOpenSignIn()
             },
             onRemoveAccount = { target ->
+                session.removed(target.mid)
                 accountManager.removeAccount(target.mid)
                 Toast.makeText(
                     context,
@@ -140,8 +137,7 @@ internal class MainAccountSessionController(
     }
 
     fun restorePendingAccount(silent: Boolean): Boolean {
-        val acc = pendingRestoreAccount ?: return false
-        pendingRestoreAccount = null
+        val acc = session.takePending(accountManager.listAccounts()) ?: return false
         applyAccountSnapshot(acc)
         if (!silent) {
             Toast.makeText(
@@ -154,11 +150,9 @@ internal class MainAccountSessionController(
     }
 
     fun handleSignedOut(mid: Long) {
-        sessionGeneration++
-        if (mid > 0L) {
-            accountManager.removeAccount(mid)
-        }
-        networkManager.clearLocalCookies()
+        if (!isHostAlive() || !session.beginSignOut(mid, appState.userMid)) return
+        accountManager.removeAccount(mid)
+        networkManager.signOut()
         appState.clearUser()
         onAvatarChanged(null)
         Toast.makeText(context, "已退出登录", Toast.LENGTH_SHORT).show()
@@ -166,7 +160,6 @@ internal class MainAccountSessionController(
     }
 
     private fun switchToAccount(target: AccountManager.SavedAccount) {
-        pendingRestoreAccount = null
         saveCurrentAccountSnapshot()
         applyAccountSnapshot(target)
         Toast.makeText(
@@ -174,13 +167,15 @@ internal class MainAccountSessionController(
             "已切换到 ${target.nickname.ifEmpty { "UID ${target.mid}" }}",
             Toast.LENGTH_SHORT
         ).show()
+        // Detach the old account's feeds before the profile lookup can block on the network.
+        onAccountSwitched()
         refreshUserProfile {
-            onAccountSwitched()
+            if (!appState.isLogin) onAccountSwitched()
         }
     }
 
     private fun applyAccountSnapshot(target: AccountManager.SavedAccount) {
-        sessionGeneration++
+        session.changed()
         networkManager.restoreCookieSnapshot(target.cookies)
         appState.saveUser(
             mid = target.mid,

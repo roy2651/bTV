@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import tv.bbll.revive.AppState
 import tv.bbll.revive.R
 import tv.bbll.revive.model.user.CheckRelationModel
-import tv.bbll.revive.model.user.SignOutModel
 import tv.bbll.revive.model.user.UserStatModel
 import tv.bbll.revive.network.BiliExtApi
 import tv.bbll.revive.network.NetResultCallback
@@ -267,19 +266,10 @@ class ProfileHeaderController(
                 padVDp = 8f,
                 textSp = 14f
             ) {
-                networkManager.signOut(object : NetResultCallback<BaseResponse<SignOutModel>> {
-                    override fun onResponse(response: BaseResponse<SignOutModel>?) {
-                        appState.clearUser()
-                        if (isHostShowing()) onDismissDialog()
-                        onSignedOut?.invoke()
-                    }
-
-                    override fun onFailure(th: Throwable?) {
-                        appState.clearUser()
-                        if (isHostShowing()) onDismissDialog()
-                        onSignedOut?.invoke()
-                    }
-                })
+                if (isHostShowing() && appState.userMid == targetMid) {
+                    onDismissDialog()
+                    onSignedOut?.invoke()
+                }
             }
             actionsRow.addView(switchBtn)
             actionsRow.addView(signOutBtn)

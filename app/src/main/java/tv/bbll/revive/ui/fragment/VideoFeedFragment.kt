@@ -19,7 +19,8 @@ import tv.bbll.revive.network.BiliExtApi
 import tv.bbll.revive.network.NetResultCallback
 import tv.bbll.revive.network.NetworkManager
 import tv.bbll.revive.network.response.*
-import tv.bbll.revive.ui.MainActivity
+import tv.bbll.revive.ui.adapter.FeedEntryId
+import tv.bbll.revive.ui.adapter.FeedRemovals
 import tv.bbll.revive.ui.adapter.MediaCardItem
 import tv.bbll.revive.ui.adapter.MediaCardMapper
 import tv.bbll.revive.ui.adapter.VideoGridAdapter
@@ -33,6 +34,7 @@ class VideoFeedFragment : Fragment() {
     }
 
     private val networkManager: NetworkManager by inject()
+    private val pgcLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
     private val extApi: BiliExtApi by inject()
     private val appState: AppState by inject()
     private lateinit var recyclerView: RecyclerView
@@ -45,7 +47,9 @@ class VideoFeedFragment : Fragment() {
     private var hasMore = true
     private var loading = false
     private var loadGeneration = 0
-    private val seenHistoryKeys = HashSet<String>()
+    private val seenHistoryKeys = HashSet<FeedEntryId>()
+    private var removals = FeedRemovals()
+    private var displayedMid = 0L
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -66,6 +70,9 @@ class VideoFeedFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         feedType = FeedType.valueOf(arguments?.getString(ARG_TYPE) ?: FeedType.RECOMMEND.name)
         zoneRid = arguments?.getInt(ARG_RID, 0) ?: 0
+        removals = FeedRemovals()
+        page = 1
+        hasMore = true
 
         recyclerView = view.findViewById(R.id.recyclerView)
         val grid = GridLayoutManager(requireContext(), 4)
@@ -86,18 +93,11 @@ class VideoFeedFragment : Fragment() {
             feedType == FeedType.LATER_WATCH
 
         adapter = VideoGridAdapter(
-            onLongClick = if (supportsDelete) { item, pos ->
-                showDeleteConfirmDialog(item, pos)
+            onLongClick = if (supportsDelete) { item ->
+                showDeleteConfirmDialog(item)
                 true
             } else null
-        ) { item ->
-            val act = activity as? MainActivity ?: return@VideoGridAdapter
-            if (item.isLive) {
-                act.openLivePlayer(item.roomId, item.title, item.upName)
-            } else {
-                act.openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, item.resumeSec)
-            }
-        }
+        ) { item -> openMediaCard(item, pgcLauncher) }
         recyclerView.adapter = adapter
 
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -117,6 +117,7 @@ class VideoFeedFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        loadGeneration++
         super.onDestroyView()
         tv.bbll.revive.ui.view.RefreshSpinnerOverlay.hide(view)
     }
@@ -149,12 +150,15 @@ class VideoFeedFragment : Fragment() {
 
     private fun loadData(append: Boolean) {
         loading = true
+        if (!append) removals.onRefreshStarted()
         val gen = loadGeneration
+        val ownerMid = appState.userMid
         fun onLoaded(cards: List<MediaCardItem>, doAppend: Boolean) {
             if (gen != loadGeneration) return
             loading = false
             if (!isAdded) return
-            adapter.submitList(cards, doAppend)
+            if (!doAppend) displayedMid = ownerMid
+            adapter.submitList(removals.visibleItems(cards), doAppend)
             animateListIn(doAppend)
         }
         fun onFailed(th: Throwable?) {
@@ -186,7 +190,7 @@ class VideoFeedFragment : Fragment() {
                 override fun onFailure(th: Throwable?) = onFailed(th)
             })
 
-            FeedType.BANGUMI -> networkManager.getAllSeries(1, page, emptyList(), object : NetResultCallback<BaseResponse<GetAllSeriesWrapper>> {
+            FeedType.BANGUMI -> networkManager.getAllSeries(page, 1, emptyList(), object : NetResultCallback<BaseResponse<GetAllSeriesWrapper>> {
                 override fun onResponse(response: BaseResponse<GetAllSeriesWrapper>?) {
                     onLoaded(response?.data?.list.orEmpty().map { MediaCardMapper.fromLaneItem(it) }, append)
                 }
@@ -194,7 +198,7 @@ class VideoFeedFragment : Fragment() {
                 override fun onFailure(th: Throwable?) = onFailed(th)
             })
 
-            FeedType.CINEMA -> networkManager.getAllSeries(2, page, emptyList(), object : NetResultCallback<BaseResponse<GetAllSeriesWrapper>> {
+            FeedType.CINEMA -> networkManager.getAllSeries(page, 2, emptyList(), object : NetResultCallback<BaseResponse<GetAllSeriesWrapper>> {
                 override fun onResponse(response: BaseResponse<GetAllSeriesWrapper>?) {
                     onLoaded(response?.data?.list.orEmpty().map { MediaCardMapper.fromLaneItem(it) }, append)
                 }
@@ -224,10 +228,7 @@ class VideoFeedFragment : Fragment() {
                             historyViewAt = nextViewAt
                         }
                         val cards = rawList.map { MediaCardMapper.fromHistory(it) }
-                            .filter { card ->
-                                val key = card.extraId.ifEmpty { card.bvid.ifEmpty { "aid:${card.aid}:${card.roomId}" } }
-                                seenHistoryKeys.add(key)
-                            }
+                            .filter { card -> card.feedId == null || seenHistoryKeys.add(card.feedId) }
                         onLoaded(cards, append)
                     }
 
@@ -243,9 +244,10 @@ class VideoFeedFragment : Fragment() {
                 fun loadFavoritePage(folderId: Long) {
                     networkManager.getFavoriteFolderDetail(folderId, page, 20, object : NetResultCallback<BaseResponse<FavoriteFolderDetailWrapper>> {
                         override fun onResponse(detailResp: BaseResponse<FavoriteFolderDetailWrapper>?) {
+                            if (gen != loadGeneration || appState.userMid != ownerMid) return
                             val medias = detailResp?.data?.medias.orEmpty()
-                            hasMore = medias.size >= 20
-                            onLoaded(medias.map { MediaCardMapper.fromFavorite(it) }, append)
+                            hasMore = detailResp?.data?.has_more == true
+                            onLoaded(medias.map { MediaCardMapper.fromFavorite(it, folderId) }, append)
                         }
 
                         override fun onFailure(th: Throwable?) = onFailed(th)
@@ -255,7 +257,6 @@ class VideoFeedFragment : Fragment() {
                 if (append && cachedFolderId > 0L) {
                     loadFavoritePage(cachedFolderId)
                 } else {
-                    val ownerMid = appState.userMid
                     networkManager.getFavoriteFolders(ownerMid, object : NetResultCallback<BaseResponse<FavoriteFoldersWrapper>> {
                         override fun onResponse(response: BaseResponse<FavoriteFoldersWrapper>?) {
                             if (appState.userMid != ownerMid) return
@@ -294,7 +295,7 @@ class VideoFeedFragment : Fragment() {
 
             FeedType.LATER_WATCH -> networkManager.getLaterWatch(object : NetResultCallback<BaseResponse<LaterWatchWrapper>> {
                 override fun onResponse(response: BaseResponse<LaterWatchWrapper>?) {
-                    onLoaded(response?.data?.list.orEmpty().map { it.toCard() }, false)
+                    onLoaded(response?.data?.list.orEmpty().map(MediaCardMapper::fromWatchLater), false)
                 }
 
                 override fun onFailure(th: Throwable?) = onFailed(th)
@@ -304,8 +305,14 @@ class VideoFeedFragment : Fragment() {
 
     private fun VideoModel.toCard(): MediaCardItem = MediaCardMapper.fromVideo(this)
 
-    private fun showDeleteConfirmDialog(item: MediaCardItem, position: Int) {
+    private fun showDeleteConfirmDialog(item: MediaCardItem) {
         val ctx = context ?: return
+        val id = item.feedId
+        if (id == null) {
+            Toast.makeText(ctx, "缺少有效的条目标识，无法移除", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ownerMid = displayedMid
         val actionLabel = when (feedType) {
             FeedType.HISTORY -> "删除历史记录"
             FeedType.FAVORITE -> "移出收藏夹"
@@ -322,56 +329,58 @@ class VideoFeedFragment : Fragment() {
             cancelLabel = "取消",
             isDanger = true
         ) {
-            executeDeleteItem(item, position, actionLabel)
+            executeDeleteItem(id, ownerMid, actionLabel)
         }
     }
 
-    private fun executeDeleteItem(item: MediaCardItem, position: Int, actionLabel: String) {
-        fun onSuccess() {
-            if (!isAdded) return
-            adapter.removeItemAt(position)
+    private fun executeDeleteItem(id: FeedEntryId, ownerMid: Long, actionLabel: String) {
+        if (view == null || ownerMid <= 0 || ownerMid != appState.userMid) return
+        val tracker = removals
+        if (!tracker.begin(id)) {
+            Toast.makeText(requireContext(), "该条目正在移除", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        fun finish(success: Boolean, message: String?) {
+            tracker.finish(id, success)
+            if (view == null || tracker !== removals || ownerMid != appState.userMid) return
+            if (!success) {
+                Toast.makeText(requireContext(), message.orEmpty().ifBlank { "操作失败" }, Toast.LENGTH_SHORT).show()
+                return
+            }
+            val position = adapter.removeItem(id)
             Toast.makeText(requireContext(), "已$actionLabel", Toast.LENGTH_SHORT).show()
-            if (adapter.itemCount > 0) {
+            if (position >= 0 && adapter.itemCount > 0) {
                 val targetPos = position.coerceIn(0, adapter.itemCount - 1)
                 recyclerView.post {
+                    if (view == null || tracker !== removals) return@post
                     recyclerView.findViewHolderForAdapterPosition(targetPos)?.itemView?.requestFocus()
                         ?: recyclerView.getChildAt(0)?.requestFocus()
                 }
             }
         }
 
-        if (feedType == FeedType.FOLLOWING_BANGUMI || feedType == FeedType.FOLLOWING_CINEMA) {
-            if (item.seasonId <= 0L) return
-            networkManager.cancelFollowSeries(item.seasonId, object : NetResultCallback<Base2Response<FollowSeriesResult>> {
+        if (id is FeedEntryId.Following) {
+            networkManager.cancelFollowSeries(id.seasonId, object : NetResultCallback<Base2Response<FollowSeriesResult>> {
                 override fun onResponse(response: Base2Response<FollowSeriesResult>?) {
-                    if (!isAdded) return
-                    if (response != null && response.code == 0) {
-                        onSuccess()
-                    } else {
-                        Toast.makeText(requireContext(), response?.message ?: "操作失败", Toast.LENGTH_SHORT).show()
-                    }
+                    finish(response?.code == 0, response?.message)
                 }
 
                 override fun onFailure(th: Throwable?) {
-                    if (isAdded) Toast.makeText(requireContext(), "操作失败: ${th?.message}", Toast.LENGTH_SHORT).show()
+                    finish(false, th?.message)
                 }
             })
             return
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val result = when (feedType) {
-                FeedType.HISTORY -> extApi.deleteHistory(item.extraId)
-                FeedType.FAVORITE -> extApi.deleteFavorite(item.aid, appState.defaultFavoriteId)
-                FeedType.LATER_WATCH -> extApi.deleteLaterWatch(item.aid)
-                else -> return@launch
+            val result = when (id) {
+                is FeedEntryId.History -> extApi.deleteHistory(id.key)
+                is FeedEntryId.Favorite -> extApi.deleteFavorite(id.resourceId, id.type, id.folderId)
+                is FeedEntryId.WatchLater -> extApi.deleteLaterWatch(id.aid)
+                is FeedEntryId.Following -> return@launch
             }
-            if (!isAdded) return@launch
-            if (result.ok) {
-                onSuccess()
-            } else {
-                Toast.makeText(requireContext(), result.message, Toast.LENGTH_SHORT).show()
-            }
+            finish(result.ok, result.message)
         }
     }
 

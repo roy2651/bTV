@@ -27,6 +27,9 @@ public final class LaneItemModel implements Serializable {
     @SerializedName("season_id")
     private long season_id;
 
+    @SerializedName(value = "ep_id", alternate = {"episode_id", "epid"})
+    private long epId;
+
     @SerializedName("season_type")
     private int season_type;
 
@@ -82,6 +85,10 @@ public final class LaneItemModel implements Serializable {
 
     public final long getSeason_id() {
         return this.season_id;
+    }
+
+    public final long getEpId() {
+        return this.epId;
     }
 
     public final int getSeason_type() {

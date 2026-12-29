@@ -20,7 +20,9 @@ import org.json.JSONObject;
 public class WebSocketEcho extends WebSocketListener {
     private OkHttpClient client;
     private boolean ownsClient = true;
-    private Handler handler;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private volatile boolean released;
+    private Runnable onDisconnected;
     private Runnable heartBeatRunnable;
     private OnDmListener onDmListener;
     private WebSocket wSocket;
@@ -38,7 +40,14 @@ public class WebSocketEcho extends WebSocketListener {
     }
 
     public static WebSocketEcho build(String url, String token, Long roomId, Long userId, String buvid, OkHttpClient sharedClient) {
+        return build(url, token, roomId, userId, buvid, sharedClient, null, null);
+    }
+
+    public static WebSocketEcho build(String url, String token, Long roomId, Long userId, String buvid,
+                                      OkHttpClient sharedClient, OnDmListener listener, Runnable onDisconnected) {
         WebSocketEcho echo = new WebSocketEcho();
+        echo.onDmListener = listener;
+        echo.onDisconnected = onDisconnected;
         echo.buvid = buvid != null ? buvid : "";
         echo.run(url, token != null ? token : "", roomId, userId, sharedClient);
         return echo;
@@ -109,13 +118,20 @@ public class WebSocketEcho extends WebSocketListener {
                         tv.bbll.revive.util.AppLog.w("LiveDM", "Zlib decompress failed: " + e.getMessage());
                     }
                 } else if (operation == 8) {
-                    // Auth succeeded -> start 30s heartbeat
-                    Handler h = this.handler;
-                    Runnable r = this.heartBeatRunnable;
-                    if (h != null && r != null) {
-                        h.removeCallbacks(r);
-                        h.postDelayed(r, 1000L);
+                    try {
+                        if (new JSONObject(new String(body, StandardCharsets.UTF_8)).optInt("code", 0) != 0) {
+                            notifyDisconnected();
+                            return;
+                        }
+                    } catch (Exception e) {
+                        notifyDisconnected();
+                        return;
                     }
+                    handler.post(() -> {
+                        if (released) return;
+                        handler.removeCallbacks(heartBeatRunnable);
+                        handler.postDelayed(heartBeatRunnable, 1000L);
+                    });
                 } else if (operation == 5) {
                     handleJsonMessage(new String(body, StandardCharsets.UTF_8));
                 }
@@ -142,11 +158,9 @@ public class WebSocketEcho extends WebSocketListener {
                 final DmModel dm = new DmModel();
                 dm.setContent(content);
                 dm.setColor(color);
-                final OnDmListener listener = this.onDmListener;
-                final Handler h = this.handler;
-                if (listener != null && h != null) {
-                    h.post(() -> listener.onDmReceived(dm));
-                }
+                handler.post(() -> {
+                    if (!released && onDmListener != null) onDmListener.onDmReceived(dm);
+                });
             }
         } catch (Exception ignored) {
         }
@@ -159,11 +173,13 @@ public class WebSocketEcho extends WebSocketListener {
         if (sharedClient != null) {
             this.client = sharedClient.newBuilder()
                 .readTimeout(0L, TimeUnit.MILLISECONDS)
+                .pingInterval(30L, TimeUnit.SECONDS)
                 .build();
             this.ownsClient = false;
         } else {
             this.client = new OkHttpClient.Builder()
                 .readTimeout(0L, TimeUnit.MILLISECONDS)
+                .pingInterval(30L, TimeUnit.SECONDS)
                 .build();
             this.ownsClient = true;
         }
@@ -175,26 +191,42 @@ public class WebSocketEcho extends WebSocketListener {
             reqBuilder.header("Cookie", "buvid3=" + this.buvid);
         }
         Request request = reqBuilder.build();
-        this.handler = new Handler(Looper.getMainLooper());
         this.heartBeatRunnable = () -> {
-            if (this.wSocket != null) {
-                this.wSocket.send(buildData("[object Object]", 2));
-                if (this.handler != null) {
-                    this.handler.postDelayed(this.heartBeatRunnable, 30000L);
-                }
+            if (released || wSocket == null) return;
+            if (wSocket.send(buildData("[object Object]", 2))) {
+                handler.postDelayed(heartBeatRunnable, 30000L);
+            } else {
+                notifyDisconnected();
             }
         };
         this.wSocket = this.client.newWebSocket(request, this);
     }
 
+    private void notifyDisconnected() {
+        handler.post(() -> {
+            if (released) return;
+            Runnable callback = onDisconnected;
+            release();
+            if (callback != null) callback.run();
+        });
+    }
+
     @Override
     public void onClosing(WebSocket webSocket, int code, String reason) {
         webSocket.close(1000, null);
+        notifyDisconnected();
+    }
+
+    @Override
+    public void onClosed(WebSocket webSocket, int code, String reason) {
+        notifyDisconnected();
     }
 
     @Override
     public void onFailure(WebSocket webSocket, Throwable t, Response response) {
-        tv.bbll.revive.util.AppLog.w("LiveDM", "WebSocket failure: " + t.getMessage());
+        if (released) return;
+        tv.bbll.revive.util.AppLog.w("LiveDM", "WebSocket failure: " + t.getClass().getSimpleName());
+        notifyDisconnected();
     }
 
     @Override
@@ -227,22 +259,22 @@ public class WebSocketEcho extends WebSocketListener {
             if (!this.token.isEmpty()) {
                 auth.put("key", this.token);
             }
-            webSocket.send(buildData(auth.toString(), 7));
+            if (!webSocket.send(buildData(auth.toString(), 7))) notifyDisconnected();
         } catch (Exception e) {
-            tv.bbll.revive.util.AppLog.w("LiveDM", "WebSocket auth failed: " + e.getMessage());
+            tv.bbll.revive.util.AppLog.w("LiveDM", "WebSocket auth failed");
+            notifyDisconnected();
         }
     }
 
     public void release() {
+        if (released) return;
+        released = true;
+        handler.removeCallbacksAndMessages(null);
+        onDisconnected = null;
         if (this.client != null && this.ownsClient) {
             this.client.dispatcher().executorService().shutdown();
         }
-        if (this.handler != null && this.heartBeatRunnable != null) {
-            this.handler.removeCallbacks(this.heartBeatRunnable);
-        }
         this.onDmListener = null;
-        this.handler = null;
-        this.heartBeatRunnable = null;
         if (this.wSocket != null) {
             this.wSocket.close(1000, "Goodbye");
             this.wSocket = null;

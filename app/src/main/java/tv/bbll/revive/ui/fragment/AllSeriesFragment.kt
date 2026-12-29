@@ -41,6 +41,7 @@ import org.koin.android.ext.android.inject
 class AllSeriesFragment : Fragment() {
 
     private val networkManager: NetworkManager by inject()
+    private val pgcLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var filterRecyclerView: RecyclerView
@@ -257,13 +258,7 @@ class AllSeriesFragment : Fragment() {
     }
 
     private fun openSeriesItem(item: LaneItemModel) {
-        PgcEpisodeLauncher.openSeasonOrAid(
-            fragment = this,
-            networkManager = networkManager,
-            seasonId = item.season_id,
-            fallbackAid = item.oid,
-            title = item.title.orEmpty()
-        )
+        pgcLauncher.open(item.season_id, item.title.orEmpty(), item.epId)
     }
 
     private fun buildFiltersForType(type: Int): List<AllSeriesFilterModel> =

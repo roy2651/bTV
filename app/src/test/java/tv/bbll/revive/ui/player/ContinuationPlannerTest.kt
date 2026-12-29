@@ -15,6 +15,40 @@ class ContinuationPlannerTest {
     private val gson = Gson()
 
     @Test
+    fun manualOrderOverridesPauseDefaultAndCyclesBack() {
+        val detail = gson.fromJson(
+            """{"View":{"pages":[{"cid":101},{"cid":102}]}}""",
+            VideoDetailModel::class.java
+        )
+        val context = ContinuationPlanner.CurrentContext(cid = 101L, videoDetail = detail)
+        val order = ContinuationPlanner.cycleMode(AppPreferences.CONTINUATION_NONE)
+        val next = ContinuationPlanner.resolveOnEnded(order, context) as ContinuationPlanner.NextAction.PlayVideoPage
+        assertEquals(102L, next.cid)
+        val loop = ContinuationPlanner.cycleMode(order)
+        assertEquals(ContinuationPlanner.REPEAT_ONE, loop)
+        assertNull(ContinuationPlanner.resolveOnEnded(loop, context))
+        val pause = ContinuationPlanner.cycleMode(loop)
+        assertEquals(AppPreferences.CONTINUATION_NONE, pause)
+        assertNull(ContinuationPlanner.resolveOnEnded(pause, context))
+    }
+
+    @Test
+    fun pgcPickerPreservesSeasonEpisodeAndVideoIdentifiers() {
+        val detail = gson.fromJson(
+            """{"episodes":[{"id":0},{"id":10,"cid":100},{"id":11,"aid":4,"bvid":"BV4","cid":200}]}""",
+            EpisodesDetailModel::class.java
+        )
+        val items = ContinuationPlanner.pgcEpisodes(detail, 999L, includePvSections = true)
+        assertEquals(listOf(10L, 11L), items.map { it.epId })
+        assertEquals(999L, items.last().seasonId)
+        assertEquals(4L, items.last().aid)
+        assertEquals("BV4", items.last().bvid)
+        assertEquals(200L, items.last().cid)
+        val context = ContinuationPlanner.CurrentContext(epId = 10L, seasonId = 999L, pgcDetail = detail)
+        assertEquals(items.last(), ContinuationPlanner.resolveAdjacent(context, 1, true))
+    }
+
+    @Test
     fun resolveOnEnded_noneReturnsNull() {
         val ctx = ContinuationPlanner.CurrentContext(
             aid = 1L,

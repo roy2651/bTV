@@ -188,13 +188,14 @@ class BiliExtApi(private val networkManager: NetworkManager) {
     private val client get() = networkManager.httpClient
 
     suspend fun ensureBuvidCookies(): String = withContext(Dispatchers.IO) {
+        val sessionClient = client
         val existing = networkManager.getCookieValue("buvid3")
         if (existing.isNotEmpty()) return@withContext existing
         try {
             val req = Request.Builder()
                 .url("https://api.bilibili.com/x/frontend/finger/spi")
                 .build()
-            client.newCall(req).execute().use { resp ->
+            sessionClient.newCall(req).execute().use { resp ->
                 val (b3, b4) = BiliExtParsers.parseBuvidFingerResponse(resp.body?.string().orEmpty())
                 val toSave = mutableListOf<Cookie>()
                 if (b3.isNotEmpty()) {
@@ -204,8 +205,7 @@ class BiliExtApi(private val networkManager: NetworkManager) {
                     toSave += Cookie.Builder().name("buvid4").value(b4).domain("bilibili.com").path("/").build()
                 }
                 if (toSave.isNotEmpty()) {
-                    networkManager.cookiePersistor.saveAll(toSave)
-                    networkManager.loadCookie()
+                    networkManager.saveDeviceCookies(sessionClient, toSave)
                 }
                 b3
             }
@@ -292,15 +292,25 @@ class BiliExtApi(private val networkManager: NetworkManager) {
         onSuccess = { BiliExtParsers.parseLiveHistoryDanmakuResponse(it) }
     )
 
-    suspend fun deleteHistory(kid: String): ApiOpResult = postCsrfForm(
-        "https://api.bilibili.com/x/v2/history/delete",
-        mapOf("kid" to kid)
-    )
+    suspend fun deleteHistory(kid: String): ApiOpResult {
+        if (!kid.matches(Regex("(archive|live|pgc)_[1-9][0-9]*"))) {
+            return ApiOpResult(false, "缺少有效的历史记录标识")
+        }
+        return postCsrfForm("https://api.bilibili.com/x/v2/history/delete", mapOf("kid" to kid))
+    }
 
-    suspend fun deleteFavorite(aid: Long, mediaId: Long): ApiOpResult = postCsrfForm(
-        "https://api.bilibili.com/x/v3/fav/resource/batch-del",
-        mapOf("resources" to "$aid:2", "media_id" to mediaId.toString())
-    )
+    suspend fun deleteFavorite(resourceId: Long, type: Int, folderId: Long): ApiOpResult {
+        val fields = favoriteDeleteFields(resourceId, type, folderId)
+            ?: return ApiOpResult(false, "缺少有效的收藏标识")
+        return postCsrfForm("https://api.bilibili.com/x/v3/fav/resource/batch-del", fields)
+    }
+
+    companion object {
+        internal fun favoriteDeleteFields(resourceId: Long, type: Int, folderId: Long): Map<String, String>? {
+            if (resourceId <= 0 || type <= 0 || folderId <= 0) return null
+            return mapOf("resources" to "$resourceId:$type", "media_id" to folderId.toString())
+        }
+    }
 
     suspend fun deleteLaterWatch(aid: Long): ApiOpResult = postCsrfForm(
         "https://api.bilibili.com/x/v2/history/toview/del",
@@ -684,9 +694,14 @@ class BiliExtApi(private val networkManager: NetworkManager) {
         )
     }
 
-    private suspend fun postCsrfForm(url: String, fields: Map<String, String>): ApiOpResult =
-        withContext(Dispatchers.IO) {
+    private suspend fun postCsrfForm(url: String, fields: Map<String, String>): ApiOpResult {
+        // Keep the caller's session even if the IO dispatcher is busy during an account switch.
+        val sessionClient = client
+        return withContext(Dispatchers.IO) {
             val csrf = networkManager.getCsrfToken()
+            if (client !== sessionClient) {
+                return@withContext ApiOpResult(false, "账号已切换，请重试")
+            }
             if (csrf.isEmpty()) {
                 return@withContext ApiOpResult(false, "请先登录")
             }
@@ -698,7 +713,7 @@ class BiliExtApi(private val networkManager: NetworkManager) {
                     .url(url)
                     .post(formBuilder.build())
                     .build()
-                client.newCall(req).execute().use { resp ->
+                sessionClient.newCall(req).execute().use { resp ->
                     BiliExtParsers.parseCsrfOpResponse(resp.body?.string().orEmpty())
                 }
             } catch (e: CancellationException) {
@@ -707,4 +722,5 @@ class BiliExtApi(private val networkManager: NetworkManager) {
                 ApiOpResult(false, "操作失败: ${e.message ?: "网络异常"}")
             }
         }
+    }
 }

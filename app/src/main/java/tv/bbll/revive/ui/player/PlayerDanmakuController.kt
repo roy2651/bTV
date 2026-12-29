@@ -1,6 +1,6 @@
 package tv.bbll.revive.ui.player
 
-import android.os.Handler
+import android.os.SystemClock
 import android.view.View
 import com.kuaishou.akdanmaku.DanmakuConfig
 import com.kuaishou.akdanmaku.data.DanmakuItemData
@@ -9,10 +9,12 @@ import com.kuaishou.akdanmaku.ui.DanmakuPlayer
 import com.kuaishou.akdanmaku.ui.DanmakuView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.launch
 import tv.bbll.revive.AppState
 import tv.bbll.revive.data.prefs.AppPreferences
-import tv.bbll.revive.model.dm.DmModel
 import tv.bbll.revive.network.BiliExtApi
 import tv.bbll.revive.network.DanmakuSegDecoder
 import tv.bbll.revive.network.NetResultCallback
@@ -22,6 +24,7 @@ import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.network.response.ChatRoomWrapper
 import java.util.TreeMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
 import kotlin.math.abs
 
 /**
@@ -31,7 +34,6 @@ import kotlin.math.abs
 class PlayerDanmakuController(
     private val danmakuView: DanmakuView,
     private val scope: CoroutineScope,
-    private val handler: Handler,
     private val appPrefs: AppPreferences,
     private val appState: AppState,
     private val networkManager: NetworkManager,
@@ -44,7 +46,7 @@ class PlayerDanmakuController(
 ) {
     private var danmakuPlayer: DanmakuPlayer? = null
     private var currentDmConfig: DanmakuConfig? = null
-    private var liveWebSocket: WebSocketEcho? = null
+    private var liveSessionJob: Job? = null
     private var currentVodCid: Long = 0L
     private var currentVodAid: Long = 0L
     private var currentVodDurationMs: Long = 0L
@@ -59,9 +61,7 @@ class PlayerDanmakuController(
     private var lastDriftCheckWallMs: Long = 0L
 
     private val liveDmSeq = AtomicLong(1L)
-    private var wsReceivedDmCount: Int = 0
     private val seenLiveDmKeys = LinkedHashSet<String>()
-    private var liveFallbackPollRunnable: Runnable? = null
 
     var isEnabled: Boolean = appPrefs.dmSwitch
         private set
@@ -298,40 +298,47 @@ class PlayerDanmakuController(
     }
 
     fun connectLiveDanmaku(roomId: Long) {
+        disconnectLiveDanmaku()
         danmakuPlayer?.updateData(emptyList())
         syncPlaybackState()
-
-        liveWebSocket?.release()
-        liveWebSocket = null
-        liveFallbackPollRunnable?.let { handler.removeCallbacks(it) }
-        liveFallbackPollRunnable = null
-        wsReceivedDmCount = 0
         seenLiveDmKeys.clear()
-
-        pollLiveHistoryDanmaku(roomId, isInitial = true)
-        val pollTask = object : Runnable {
-            override fun run() {
-                if (!isHostAlive() || !isLive || wsReceivedDmCount > 0) return
-                pollLiveHistoryDanmaku(roomId, isInitial = false)
-                handler.postDelayed(this, 4500L)
-            }
-        }
-        liveFallbackPollRunnable = pollTask
-        handler.postDelayed(pollTask, 4500L)
-
-        scope.launch {
-            val buvid = extApi.ensureBuvidCookies()
-            if (!isHostAlive()) return@launch
-            requestDanmuInfoAndConnect(roomId, buvid)
+        val session = LiveDanmakuSession(SystemClock::elapsedRealtime)
+        liveSessionJob = scope.launch {
+            session.run(
+                connect = { onMessage, onDisconnected ->
+                    val buvid = extApi.ensureBuvidCookies()
+                    val data = requestDanmuInfo(roomId)
+                    currentCoroutineContext().ensureActive()
+                    val host = data?.host_list?.firstOrNull()
+                    val url = if (host != null) "wss://${host.host}:${host.wss_port}/sub"
+                        else "wss://broadcastlv.chat.bilibili.com:443/sub"
+                    val socket = WebSocketEcho.build(
+                        url, data?.token.orEmpty(), roomId, appState.userMid, buvid, networkManager.httpClient,
+                        { dm -> onMessage(dm) }, { onDisconnected() }
+                    )
+                    socket::release
+                },
+                onMessage = { dm -> injectLiveDanmaku(dm.content, dm.color) },
+                pollHistory = { initial ->
+                    if (isEnabled && isHostAlive()) {
+                        val history = extApi.fetchLiveHistoryDanmaku(roomId)
+                        currentCoroutineContext().ensureActive()
+                        if (session.needsHistory()) showLiveHistory(history, initial)
+                    }
+                }
+            )
         }
     }
 
+    fun disconnectLiveDanmaku() {
+        liveSessionJob?.cancel()
+        liveSessionJob = null
+    }
+
     fun release() {
-        liveFallbackPollRunnable?.let { handler.removeCallbacks(it) }
-        liveFallbackPollRunnable = null
+        disconnectLiveDanmaku()
         cancelSegmentJobs()
-        liveWebSocket?.release()
-        liveWebSocket = null
+        vodLoadGeneration++
         danmakuPlayer?.release()
         danmakuPlayer = null
     }
@@ -388,56 +395,35 @@ class PlayerDanmakuController(
         dmPlayer.send(item)
     }
 
-    private fun pollLiveHistoryDanmaku(roomId: Long, isInitial: Boolean) {
-        scope.launch {
-            val history = extApi.fetchLiveHistoryDanmaku(roomId)
-            if (!isHostAlive() || !isEnabled || history.isEmpty()) return@launch
-            val startIdx = if (isInitial) (history.size - 6).coerceAtLeast(0) else 0
-            val newItems = mutableListOf<String>()
-            for (i in startIdx until history.size) {
-                val item = history[i]
-                val key = "${item.uid}|${item.timeline}|${item.text}"
-                if (seenLiveDmKeys.add(key)) {
-                    if (seenLiveDmKeys.size > 200) {
-                        seenLiveDmKeys.iterator().let { it.next(); it.remove() }
-                    }
-                    newItems.add(item.text)
+    private fun showLiveHistory(history: List<BiliExtApi.LiveHistoryDm>, isInitial: Boolean) {
+        if (!isHostAlive() || !isEnabled || history.isEmpty()) return
+        val startIdx = if (isInitial) (history.size - 6).coerceAtLeast(0) else 0
+        val newItems = mutableListOf<String>()
+        for (i in startIdx until history.size) {
+            val item = history[i]
+            val key = "${item.uid}|${item.timeline}|${item.text}"
+            if (seenLiveDmKeys.add(key)) {
+                if (seenLiveDmKeys.size > 200) {
+                    seenLiveDmKeys.iterator().let { it.next(); it.remove() }
                 }
+                newItems.add(item.text)
             }
-            newItems.forEachIndexed { idx, text ->
-                injectLiveDanmaku(text, 0xFFFFFF, 100L + idx * 350L)
-            }
+        }
+        newItems.forEachIndexed { idx, text ->
+            injectLiveDanmaku(text, 0xFFFFFF, 100L + idx * 350L)
         }
     }
 
-    private fun requestDanmuInfoAndConnect(roomId: Long, buvid: String) {
-        networkManager.getLiveChatRoomUrl(roomId, object : NetResultCallback<BaseResponse<ChatRoomWrapper>> {
-            override fun onResponse(response: BaseResponse<ChatRoomWrapper>?) {
-                if (!isHostAlive()) return
-                val data = response?.data
-                val host = data?.host_list?.firstOrNull()
-                val wsUrl = if (host != null) {
-                    "wss://${host.host}:${host.wss_port}/sub"
-                } else {
-                    "wss://broadcastlv.chat.bilibili.com:443/sub"
+    private suspend fun requestDanmuInfo(roomId: Long): ChatRoomWrapper? =
+        suspendCancellableCoroutine { continuation ->
+            networkManager.getLiveChatRoomUrl(roomId, object : NetResultCallback<BaseResponse<ChatRoomWrapper>> {
+                override fun onResponse(response: BaseResponse<ChatRoomWrapper>?) {
+                    if (continuation.isActive) continuation.resume(response?.data)
                 }
-                val token = data?.token.orEmpty()
-                startLiveWebSocket(wsUrl, token, roomId, buvid)
-            }
 
-            override fun onFailure(th: Throwable?) {
-                if (!isHostAlive()) return
-                startLiveWebSocket("wss://broadcastlv.chat.bilibili.com:443/sub", "", roomId, buvid)
-            }
-        })
-    }
-
-    private fun startLiveWebSocket(wsUrl: String, token: String, roomId: Long, buvid: String) {
-        liveWebSocket = WebSocketEcho.build(wsUrl, token, roomId, appState.userMid, buvid, networkManager.httpClient).apply {
-            setOnDmListener { dm: DmModel ->
-                wsReceivedDmCount++
-                injectLiveDanmaku(dm.content, dm.color, 50L)
-            }
+                override fun onFailure(th: Throwable?) {
+                    if (continuation.isActive) continuation.resume(null)
+                }
+            })
         }
-    }
 }

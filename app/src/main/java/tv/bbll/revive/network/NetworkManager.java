@@ -21,7 +21,6 @@ import tv.bbll.revive.model.series.AllSeriesFilterOption;
 import tv.bbll.revive.model.series.EpisodesDetailModel;
 import tv.bbll.revive.model.series.FollowSeriesResult;
 import tv.bbll.revive.model.user.CheckRelationModel;
-import tv.bbll.revive.model.user.ScanQrModel;
 import tv.bbll.revive.model.user.SignInResultModel;
 import tv.bbll.revive.model.user.SignOutModel;
 import tv.bbll.revive.model.user.UserDetailInfoModel;
@@ -78,8 +77,9 @@ public final class NetworkManager {
     private final SharedPrefsCookiePersistor cookiePersistor;
     private String currentUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36";
     private final Gson gson;
-    private final OkHttpClient httpClient;
-    private final ApiService netService;
+    private SessionCookieJar sessionJar;
+    private volatile OkHttpClient httpClient;
+    private volatile ApiService netService;
     private final WbiGenerator wbiGenerator = new WbiGenerator();
     private volatile String wbiImageKey = "";
     private volatile String wbiSubKey = "";
@@ -158,8 +158,9 @@ public final class NetworkManager {
         this.cookiePersistor = new SharedPrefsCookiePersistor(AppController.getApp());
         this.cookieJar = new PersistentCookieJar(this.cookieCache, this.cookiePersistor);
 
+        this.sessionJar = new SessionCookieJar(this.cookieJar);
         OkHttpClient.Builder clientBuilder = new OkHttpClient.Builder()
-            .cookieJar(this.cookieJar)
+            .cookieJar(this.sessionJar)
             .addInterceptor(new HeaderInterceptor())
             .addInterceptor(chain -> {
                 okhttp3.Request req = chain.request();
@@ -184,13 +185,17 @@ public final class NetworkManager {
         this.httpClient = client;
 
         this.gson = new Gson();
+        this.netService = createService(client);
+    }
+
+    private ApiService createService(OkHttpClient client) {
         Retrofit retrofit = new Retrofit.Builder()
             .baseUrl(API_BASE)
             .client(client)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(GsonConverterFactory.create(this.gson))
             .build();
-        this.netService = retrofit.create(ApiService.class);
+        return retrofit.create(ApiService.class);
     }
 
     public final OkHttpClient getHttpClient() {
@@ -215,7 +220,7 @@ public final class NetworkManager {
         return "";
     }
 
-    public final String getCsrfToken() {
+    public final synchronized String getCsrfToken() {
         return getCookieValue("bili_jct");
     }
 
@@ -306,24 +311,17 @@ public final class NetworkManager {
         });
     }
 
-    public final void checkSignInResult(String key, final NetResultCallback<BaseResponse<SignInResultModel>> callback) {
-        Intrinsics.checkNotNullParameter(key, "key");
-        Intrinsics.checkNotNullParameter(callback, "callback");
-        this.netService.checkSignInResult("https://passport.bilibili.com/x/passport-login/web/qrcode/poll", key).enqueue(new Callback<BaseResponse<SignInResultModel>>() { // from class: tv.bbll.revive.network.NetworkManager.checkSignInResult.1
-            @Override // retrofit2.Callback
-            public void onFailure(Call<BaseResponse<SignInResultModel>> call, Throwable t7) {
-                Intrinsics.checkNotNullParameter(call, "call");
-                Intrinsics.checkNotNullParameter(t7, "t");
-                callback.onFailure(t7);
-            }
+    public synchronized QrLoginSession beginQrLogin() {
+        TemporaryCookieJar cookies = TemporaryCookieJar.forLogin(this.cookieJar.loadForRequest(okhttp3.HttpUrl.get(API_PASSPORT)));
+        ApiService isolated = createService(httpClient.newBuilder().cookieJar(cookies).build());
+        return new QrLoginSession(httpClient, cookies, isolated);
+    }
 
-            @Override // retrofit2.Callback
-            public void onResponse(Call<BaseResponse<SignInResultModel>> call, Response<BaseResponse<SignInResultModel>> response) {
-                Intrinsics.checkNotNullParameter(call, "call");
-                Intrinsics.checkNotNullParameter(response, "response");
-                callback.onResponse((BaseResponse<SignInResultModel>) response.body());
-            }
-        });
+    public synchronized boolean completeQrLogin(QrLoginSession login, BaseResponse<SignInResultModel> result) {
+        List<Cookie> confirmed = login.confirmedCookies(httpClient, result);
+        if (confirmed == null) return false;
+        replaceSession(() -> cookieJar.saveFromResponse(okhttp3.HttpUrl.get(API_BASE), confirmed));
+        return true;
     }
 
     public final void checkUserRelation(String targetMid, final NetResultCallback<BaseResponse<CheckRelationModel>> callback) {
@@ -489,8 +487,12 @@ public final class NetworkManager {
         });
     }
 
-    public final SharedPrefsCookiePersistor getCookiePersistor() {
-        return this.cookiePersistor;
+    public synchronized void saveDeviceCookies(OkHttpClient source, List<Cookie> cookies) {
+        if (source != httpClient) return;
+        synchronized (cookieJar) {
+            cookiePersistor.saveAll(cookies);
+            cookieCache.addAll(cookies);
+        }
     }
 
     public final java.util.Map<String, String> exportCookieSnapshot() {
@@ -505,22 +507,34 @@ public final class NetworkManager {
         return out;
     }
 
-    public final void restoreCookieSnapshot(java.util.Map<String, String> snapshot) {
-        this.cookieJar.clear();
-        android.content.SharedPreferences.Editor editor = AppController.getApp()
-            .getSharedPreferences("CookiePersistence", android.content.Context.MODE_PRIVATE)
-            .edit();
-        if (snapshot != null) {
+    public synchronized void restoreCookieSnapshot(java.util.Map<String, String> snapshot) {
+        replaceSession(() -> {
+            android.content.SharedPreferences.Editor editor = AppController.getApp()
+                .getSharedPreferences("CookiePersistence", android.content.Context.MODE_PRIVATE)
+                .edit();
             for (java.util.Map.Entry<String, String> entry : snapshot.entrySet()) {
                 editor.putString(entry.getKey(), entry.getValue());
             }
-        }
-        editor.commit();
-        this.cookieCache.addAll(this.cookiePersistor.loadAll());
+            editor.commit();
+            cookieCache.addAll(cookiePersistor.loadAll());
+        });
     }
 
-    public final void clearLocalCookies() {
-        this.cookieJar.clear();
+    public synchronized void clearLocalCookies() {
+        replaceSession(() -> {});
+    }
+
+    // Revoke before changing the persistent store. In-flight calls on the old client
+    // can neither read the new account nor save cookies into the new session.
+    private void replaceSession(Runnable install) {
+        sessionJar.revoke();
+        synchronized (cookieJar) {
+            cookieJar.clear();
+            install.run();
+        }
+        sessionJar = new SessionCookieJar(cookieJar);
+        httpClient = httpClient.newBuilder().cookieJar(sessionJar).build();
+        netService = createService(httpClient);
     }
 
     public final String getCurrentUA() {
@@ -818,25 +832,6 @@ public final class NetworkManager {
                 Intrinsics.checkNotNullParameter(call, "call");
                 Intrinsics.checkNotNullParameter(response, "response");
                 callback.onResponse((BaseResponse<MyFollowingResponseWrapper>) response.body());
-            }
-        });
-    }
-
-    public final void getQRLoginInfo(final NetResultCallback<BaseResponse<ScanQrModel>> callback) {
-        Intrinsics.checkNotNullParameter(callback, "callback");
-        this.netService.getSignInQrCode("https://passport.bilibili.com/x/passport-login/web/qrcode/generate").enqueue(new Callback<BaseResponse<ScanQrModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getQRLoginInfo.1
-            @Override // retrofit2.Callback
-            public void onFailure(Call<BaseResponse<ScanQrModel>> call, Throwable t7) {
-                Intrinsics.checkNotNullParameter(call, "call");
-                Intrinsics.checkNotNullParameter(t7, "t");
-                callback.onFailure(t7);
-            }
-
-            @Override // retrofit2.Callback
-            public void onResponse(Call<BaseResponse<ScanQrModel>> call, Response<BaseResponse<ScanQrModel>> response) {
-                Intrinsics.checkNotNullParameter(call, "call");
-                Intrinsics.checkNotNullParameter(response, "response");
-                callback.onResponse((BaseResponse<ScanQrModel>) response.body());
             }
         });
     }
@@ -1236,10 +1231,6 @@ public final class NetworkManager {
         });
     }
 
-    public final void loadCookie() {
-        this.cookieCache.addAll(this.cookiePersistor.loadAll());
-    }
-
     public final void playHeartbeat(VideoModel model, long j7, long j8, int i4, long j9, int i7, final NetResultCallback<BaseResponse<String>> callback) {
         boolean z7;
         Intrinsics.checkNotNullParameter(model, "model");
@@ -1363,37 +1354,24 @@ public final class NetworkManager {
         this.wbiSubKey = strSubstring2;
     }
 
-    public final void signOut(final NetResultCallback<BaseResponse<SignOutModel>> callback) {
-        Intrinsics.checkNotNullParameter(callback, "callback");
-        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
-        if (arrayList.isEmpty()) {
-            callback.onFailure(new Throwable("No cookies"));
-            return;
-        }
-        String str = "";
-        for (Cookie c0937j : arrayList) {
-            if (Intrinsics.areEqual(c0937j.name(), "bili_jct")) {
-                str = c0937j.value();
-            }
-        }
-        if (TextUtils.isEmpty(str)) {
-            callback.onFailure(new Throwable("Missing bilibili csrf"));
-            return;
-        }
-        RequestBody body = RequestBody.create("biliCSRF=" + str, MediaType.parse("application/x-www-form-urlencoded; charset=utf-8"));
-        this.netService.signOut("https://passport.bilibili.com/login/exit/v2", body).enqueue(new Callback<BaseResponse<SignOutModel>>() { // from class: tv.bbll.revive.network.NetworkManager.signOut.1
-            @Override // retrofit2.Callback
-            public void onFailure(Call<BaseResponse<SignOutModel>> call, Throwable t7) {
-                Intrinsics.checkNotNullParameter(call, "call");
-                Intrinsics.checkNotNullParameter(t7, "t");
-                callback.onFailure(t7);
+    /** Sign out locally now. The remote request keeps only the departing account's cookies. */
+    public synchronized void signOut() {
+        List<Cookie> snapshot = cookieJar.loadForRequest(okhttp3.HttpUrl.get(API_PASSPORT + "login/exit/v2"));
+        String csrf = getCsrfToken();
+        clearLocalCookies();
+        if (snapshot.isEmpty() || TextUtils.isEmpty(csrf)) return;
+        ApiService isolated = createService(httpClient.newBuilder()
+            .cookieJar(new TemporaryCookieJar(snapshot)).build());
+        RequestBody body = new FormBody.Builder().add("biliCSRF", csrf).build();
+        isolated.signOut(API_PASSPORT + "login/exit/v2", body).enqueue(new Callback<BaseResponse<SignOutModel>>() {
+            @Override
+            public void onResponse(Call<BaseResponse<SignOutModel>> call, Response<BaseResponse<SignOutModel>> response) {
+                // Never change local state in a late logout callback.
             }
 
-            @Override // retrofit2.Callback
-            public void onResponse(Call<BaseResponse<SignOutModel>> call, Response<BaseResponse<SignOutModel>> response) {
-                Intrinsics.checkNotNullParameter(call, "call");
-                Intrinsics.checkNotNullParameter(response, "response");
-                callback.onResponse((BaseResponse<SignOutModel>) response.body());
+            @Override
+            public void onFailure(Call<BaseResponse<SignOutModel>> call, Throwable error) {
+                tv.bbll.revive.util.AppLog.w("Account", "Remote sign-out failed");
             }
         });
     }

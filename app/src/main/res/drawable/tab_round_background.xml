@@ -1,28 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector android:exitFadeDuration="@android:integer/config_shortAnimTime"
-  xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_pressed="true">
-        <shape>
-            <solid android:color="?colorPrimary" />
-            <corners android:radius="@dimen/px35" />
-        </shape>
-    </item>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape>
-            <solid android:color="?colorControlHighlight" />
-            <corners android:radius="@dimen/px35" />
+            <solid android:color="#6840DB" />
+            <stroke android:width="1.5dp" android:color="#DAD0FF" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
     <item android:state_selected="true">
         <shape>
             <solid android:color="?tabBarHighlight" />
-            <corners android:radius="@dimen/px35" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
-    <item>
-        <shape>
-            <solid android:color="@android:color/transparent" />
-            <corners android:radius="@dimen/px35" />
-        </shape>
-    </item>
+    <item android:drawable="@android:color/transparent" />
 </selector>

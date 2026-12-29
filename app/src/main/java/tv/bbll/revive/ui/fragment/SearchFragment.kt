@@ -33,7 +33,6 @@ import tv.bbll.revive.network.NetworkManager
 import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.network.response.HotWordWrapper
 import tv.bbll.revive.network.response.SearchResponseWrapper
-import tv.bbll.revive.ui.MainActivity
 import tv.bbll.revive.ui.adapter.MediaCardMapper
 import tv.bbll.revive.ui.adapter.SearchPillAdapter
 import tv.bbll.revive.ui.adapter.VideoGridAdapter
@@ -45,6 +44,7 @@ import org.koin.android.ext.android.inject
 class SearchFragment : Fragment() {
 
     private val networkManager: NetworkManager by inject()
+    private val pgcLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
     private val extApi: BiliExtApi by inject()
     private val appPrefs: AppPreferences by inject()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -79,10 +79,7 @@ class SearchFragment : Fragment() {
         "dm" to "最多弹幕",
         "stow" to "最多收藏"
     )
-    private var searchPage: Int = 1
-    private var searchLoading: Boolean = false
-    private var searchHasMore: Boolean = true
-    private var searchGeneration: Int = 0
+    private val pagination = SearchPagination()
     private var pendingSuggestRunnable: Runnable? = null
 
     override fun onCreateView(
@@ -182,12 +179,7 @@ class SearchFragment : Fragment() {
             layoutManager = grid
             setHasFixedSize(true)
             setItemViewCacheSize(16)
-            onRequestLoadMore = {
-                if (!searchLoading && searchHasMore && currentKeyword.isNotEmpty()) {
-                    searchPage++
-                    performSearch(currentKeyword, append = true)
-                }
-            }
+            onRequestLoadMore = { performSearch(currentKeyword, append = true) }
             layoutParams = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
                 0,
                 0
@@ -200,21 +192,13 @@ class SearchFragment : Fragment() {
             setPadding((16f * dp).toInt(), (8f * dp).toInt(), (16f * dp).toInt(), (28f * dp).toInt())
             clipToPadding = false
         }
-        resultAdapter = VideoGridAdapter { item ->
-            val act = activity as? MainActivity ?: return@VideoGridAdapter
-            when {
-                item.isLive -> act.openLivePlayer(item.roomId, item.title, item.upName, item.bvid)
-                currentSearchType == SearchType.User && item.bvid.isNotEmpty() -> act.openUpSpace(item.bvid, item.title)
-                else -> act.openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName)
-            }
-        }
+        resultAdapter = VideoGridAdapter { item -> openMediaCard(item, pgcLauncher) }
         resultRecyclerView.adapter = resultAdapter
         resultRecyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0 && !searchLoading && searchHasMore && currentKeyword.isNotEmpty()) {
+                if (dy > 0) {
                     val last = grid.findLastVisibleItemPosition()
                     if (last >= resultAdapter.itemCount - 8) {
-                        searchPage++
                         performSearch(currentKeyword, append = true)
                     }
                 }
@@ -365,8 +349,8 @@ class SearchFragment : Fragment() {
     }
 
     private fun showKeyboardMode() {
-        searchGeneration++
-        searchLoading = false
+        pagination.reset()
+        pgcLauncher.cancelPending()
         resultContainer.visibility = View.GONE
         keyboardView.visibility = View.VISIBLE
         hotRecyclerView.visibility = View.VISIBLE
@@ -472,41 +456,40 @@ class SearchFragment : Fragment() {
 
     private fun performSearch(keyword: String, append: Boolean) {
         if (keyword.isEmpty()) return
+        val request = pagination.begin(append) ?: return
         if (!append) {
-            searchGeneration++
+            pgcLauncher.cancelPending()
             currentKeyword = keyword
-            searchPage = 1
-            searchHasMore = true
+            resultAdapter.submitList(emptyList())
+            emptyResults.visibility = View.GONE
             addHistoryItem(keyword)
             orderButton.visibility = if (currentSearchType == SearchType.Video) View.VISIBLE else View.GONE
         }
-        if (!append) emptyResults.visibility = View.GONE
-        val requestGen = searchGeneration
         val requestType = currentSearchType
-        searchLoading = true
+        fun fail(message: String) {
+            if (!pagination.fail(request) || view == null) return
+            if (!append && resultContainer.visibility == View.VISIBLE) {
+                emptyResults.text = "$message，按确认键重试"
+                emptyResults.visibility = View.VISIBLE
+                focusResultTab()
+            } else {
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+            }
+        }
         val orderParam = if (requestType == SearchType.Video) searchOrders[currentOrderIndex].first else "totalrank"
         networkManager.searchByTypeWbi(
             requestType,
             keyword,
-            searchPage,
+            request.page,
             orderParam,
             object : NetResultCallback<BaseResponse<SearchResponseWrapper>> {
                 override fun onResponse(response: BaseResponse<SearchResponseWrapper>?) {
-                    if (requestGen != searchGeneration || !isAdded) return
-                    searchLoading = false
                     val rawList = response?.data?.result.orEmpty()
-                    if (response == null) {
-                        Toast.makeText(requireContext(), "搜索服务暂不可用，请稍后再试", Toast.LENGTH_SHORT).show()
-                        return
-                    }
-                    if (response.code != 0 && rawList.isEmpty()) {
-                        Toast.makeText(
-                            requireContext(),
-                            "搜索受限 (${response.code}): ${response.message ?: "请稍后重试"}",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        return
-                    }
+                    if (response == null) return fail("搜索服务暂不可用")
+                    if (response.code != 0) return fail("搜索受限 (${response.code}): ${response.message.orEmpty()}")
+                    val data = response.data ?: return fail("没有收到搜索结果")
+                    val hasMore = if (data.numPages > 0) request.page < data.numPages else rawList.size >= 15
+                    if (!pagination.accept(request, hasMore && rawList.isNotEmpty()) || view == null) return
                     val items = rawList.map { s ->
                         val rawTitle = when (requestType) {
                             SearchType.User -> s.uname.orEmpty().ifEmpty { s.title.orEmpty() }
@@ -515,7 +498,6 @@ class SearchFragment : Fragment() {
                         val cleanTitle = HtmlCompat.fromHtml(rawTitle, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
                         MediaCardMapper.fromSearchItem(s, requestType, cleanTitle)
                     }
-                    searchHasMore = items.size >= 15
                     if (!append) {
                         keyboardView.visibility = View.GONE
                         centerRecyclerView.visibility = View.GONE
@@ -525,8 +507,7 @@ class SearchFragment : Fragment() {
                         if (items.isEmpty()) {
                             emptyResults.text = "未找到相关内容，试试其他关键词或切换分类"
                             emptyResults.visibility = View.VISIBLE
-                            val row = resultTabLayout.getChildAt(0) as? ViewGroup
-                            row?.getChildAt(resultTabLayout.selectedTabPosition)?.requestFocus()
+                            focusResultTab()
                         } else {
                             resultRecyclerView.post {
                                 resultRecyclerView.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
@@ -539,16 +520,19 @@ class SearchFragment : Fragment() {
                 }
 
                 override fun onFailure(th: Throwable?) {
-                    if (requestGen != searchGeneration || !isAdded) return
-                    searchLoading = false
-                    Toast.makeText(requireContext(), "搜索失败: ${th?.message ?: "网络异常"}", Toast.LENGTH_SHORT).show()
+                    fail("搜索失败，请检查网络")
                 }
             }
         )
     }
 
+    private fun focusResultTab() {
+        val row = resultTabLayout.getChildAt(0) as? ViewGroup
+        row?.getChildAt(resultTabLayout.selectedTabPosition)?.requestFocus()
+    }
+
     override fun onDestroyView() {
-        searchGeneration++
+        pagination.reset()
         super.onDestroyView()
         pendingSuggestRunnable?.let { mainHandler.removeCallbacks(it) }
         lanSearchServer?.stop()

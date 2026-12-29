@@ -22,8 +22,10 @@ import tv.bbll.revive.network.response.AllDynamicResponse
 import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.network.response.UserDynamicResponse
 import tv.bbll.revive.ui.MainActivity
+import tv.bbll.revive.ui.adapter.MediaCardItem
 import tv.bbll.revive.ui.adapter.MediaCardMapper
 import tv.bbll.revive.ui.adapter.VideoGridAdapter
+import tv.bbll.revive.ui.fragment.dynamic.DynamicFeedRequests
 import tv.bbll.revive.ui.fragment.dynamic.DynamicUpListAdapter
 import tv.bbll.revive.ui.fragment.dynamic.DynamicUpListLoader
 import tv.bbll.revive.ui.view.GridFocusRecyclerView
@@ -52,10 +54,7 @@ class DynamicFragment : Fragment(), Refreshable {
     private lateinit var upListLoader: DynamicUpListLoader
 
     private var selectedUid: String? = null
-    private var currentPage = 1
-    private var currentOffset: Long? = null
-    private var hasMore = true
-    private var loading = false
+    private val feedRequests = DynamicFeedRequests()
     private var pendingFocusFollowingList = false
     private val upLatestPubCache by lazy {
         UpLatestPubCache(File(requireContext().applicationContext.cacheDir, UpLatestPubCache.CACHE_FILE_NAME))
@@ -89,7 +88,7 @@ class DynamicFragment : Fragment(), Refreshable {
             appState = appState,
             appPrefs = appPrefs,
             upLatestPubCache = upLatestPubCache,
-            isHostAlive = { isAdded },
+            isHostAlive = { isAdded && this.view === view },
             selectedUidProvider = { selectedUid },
             onSubmitList = { list, keepUid -> upAdapter.submitList(list, keepUid) },
             onAppendItems = { more -> upAdapter.appendItems(more) },
@@ -106,11 +105,8 @@ class DynamicFragment : Fragment(), Refreshable {
             onNearEnd = { upListLoader.loadNextFollowingPage() },
             onLongSelect = { entry -> handleUpLongPress(entry) }
         ) { entry ->
+            if (entry.uid != selectedUid) videoAdapter.submitList(emptyList())
             selectedUid = entry.uid
-            currentPage = 1
-            currentOffset = null
-            hasMore = true
-            RefreshSpinnerOverlay.show(view)
             rightRecycler.scrollToPosition(0)
             if (entry.uid == null) {
                 upListLoader.loadAll()
@@ -146,20 +142,16 @@ class DynamicFragment : Fragment(), Refreshable {
 
         rightRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0 && !loading && hasMore) {
+                if (dy > 0) {
                     val last = grid.findLastVisibleItemPosition()
                     if (last >= videoAdapter.itemCount - 6) {
-                        currentPage++
                         loadVideos(append = true)
                     }
                 }
             }
         })
         (rightRecycler as? GridFocusRecyclerView)?.onRequestLoadMore = {
-            if (!loading && hasMore) {
-                currentPage++
-                loadVideos(append = true)
-            }
+            loadVideos(append = true)
         }
 
         pendingFocusFollowingList = arguments?.getBoolean(ARG_FOCUS_FOLLOWING_LIST, false) == true
@@ -167,22 +159,18 @@ class DynamicFragment : Fragment(), Refreshable {
         if (pendingFocusFollowingList) {
             focusLeftItem(0)
         }
-        RefreshSpinnerOverlay.show(view)
         upListLoader.loadAll()
         loadVideos(append = false)
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
+        feedRequests.invalidate()
         RefreshSpinnerOverlay.hide(view)
+        super.onDestroyView()
     }
 
     override fun refreshCurrentPage() {
-        if (!isAdded || !::rightRecycler.isInitialized) return
-        currentPage = 1
-        currentOffset = null
-        hasMore = true
-        RefreshSpinnerOverlay.show(view)
+        if (!isAdded || view == null || !::rightRecycler.isInitialized) return
         rightRecycler.scrollToPosition(0)
         upListLoader.loadAll()
         loadVideos(append = false)
@@ -214,9 +202,7 @@ class DynamicFragment : Fragment(), Refreshable {
                     val removedIdx = upAdapter.removeByUid(uidStr)
                     if (selectedUid == uidStr) {
                         selectedUid = null
-                        currentPage = 1
-                        currentOffset = null
-                        hasMore = true
+                        videoAdapter.submitList(emptyList())
                         upAdapter.setSelectedUid(null)
                         rightRecycler.scrollToPosition(0)
                         loadVideos(append = false)
@@ -234,73 +220,50 @@ class DynamicFragment : Fragment(), Refreshable {
     }
 
     private fun loadVideos(append: Boolean) {
-        loading = true
-        val uid = selectedUid
+        if (!isAdded || view == null) return
+        val request = feedRequests.start(selectedUid, append) ?: return
+        if (!request.append) RefreshSpinnerOverlay.show(view)
+
+        fun finish(cards: List<MediaCardItem>, more: Boolean, offset: Long? = null) {
+            if (!isAdded || !feedRequests.complete(request, more, offset)) return
+            videoAdapter.submitList(cards, request.append)
+            if (!request.append) RefreshSpinnerOverlay.hide(view)
+        }
+
+        fun fail(message: String?) {
+            if (!isAdded || !feedRequests.fail(request)) return
+            if (!request.append) RefreshSpinnerOverlay.hide(view)
+            Toast.makeText(requireContext(), message?.takeIf { it.isNotBlank() } ?: "加载动态失败", Toast.LENGTH_SHORT).show()
+        }
+
+        val uid = request.uid
         if (uid == null) {
-            networkManager.getAllDynamic(currentPage, currentOffset, object : NetResultCallback<BaseResponse<AllDynamicResponse>> {
+            networkManager.getAllDynamic(request.page, request.offset, object : NetResultCallback<BaseResponse<AllDynamicResponse>> {
                 override fun onResponse(response: BaseResponse<AllDynamicResponse>?) {
-                    loading = false
-                    if (!isAdded) return
-                    val data = response?.data
-                    if (data != null) {
-                        hasMore = data.has_more
-                        if (data.offset > 0L) {
-                            currentOffset = data.offset
-                        }
-                        val cards = data.items.orEmpty().map { MediaCardMapper.fromVideo(it) }
-                        videoAdapter.submitList(cards, append)
-                    } else if (!append) {
-                        videoAdapter.submitList(emptyList(), false)
-                    }
-                    if (!append) RefreshSpinnerOverlay.hide(view)
+                    if (!feedRequests.isCurrent(request)) return
+                    val data = response?.data ?: return fail(response?.message)
+                    finish(data.items.orEmpty().map { MediaCardMapper.fromVideo(it) }, data.has_more, data.offset)
                 }
 
-                override fun onFailure(th: Throwable?) {
-                    loading = false
-                    if (isAdded) {
-                        rightRecycler.animate().alpha(1f).translationY(0f).setDuration(150L).start()
-                        Toast.makeText(requireContext(), "加载动态失败: ${th?.message}", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                override fun onFailure(th: Throwable?) = fail(th?.message)
             })
         } else {
             val uidLong = uid.toLongOrNull() ?: 0L
             viewLifecycleOwner.lifecycleScope.launch {
-                val res = if (uidLong > 0L) biliExtApi.fetchUserVideos(uidLong, currentPage, 30) else null
-                if (!isAdded || selectedUid != uid) {
-                    loading = false
-                    return@launch
-                }
+                val res = if (uidLong > 0L) biliExtApi.fetchUserVideos(uidLong, request.page, 30) else null
+                if (!isAdded || !feedRequests.isCurrent(request)) return@launch
                 if (res != null && res.ok) {
-                    loading = false
-                    hasMore = res.hasMore
-                    val cards = res.entries.map { MediaCardMapper.fromUserVideo(it) }
-                    videoAdapter.submitList(cards, append)
-                    if (!append) RefreshSpinnerOverlay.hide(view)
+                    finish(res.entries.map { MediaCardMapper.fromUserVideo(it) }, res.hasMore)
                     return@launch
                 }
-                networkManager.getUserDynamic(uid, currentPage, 20, object : NetResultCallback<BaseResponse<UserDynamicResponse>> {
+                networkManager.getUserDynamic(uid, request.page, 20, object : NetResultCallback<BaseResponse<UserDynamicResponse>> {
                     override fun onResponse(response: BaseResponse<UserDynamicResponse>?) {
-                        loading = false
-                        if (!isAdded) return
-                        val data = response?.data
-                        if (data != null) {
-                            hasMore = data.has_more
-                            val cards = data.archives.orEmpty().map { MediaCardMapper.fromVideo(it) }
-                            videoAdapter.submitList(cards, append)
-                        } else if (!append) {
-                            videoAdapter.submitList(emptyList(), false)
-                        }
-                        if (!append) RefreshSpinnerOverlay.hide(view)
+                        if (!feedRequests.isCurrent(request)) return
+                        val data = response?.data ?: return fail(response?.message)
+                        finish(data.archives.orEmpty().map { MediaCardMapper.fromVideo(it) }, data.has_more)
                     }
 
-                    override fun onFailure(th: Throwable?) {
-                        loading = false
-                        if (isAdded) {
-                            rightRecycler.animate().alpha(1f).translationY(0f).setDuration(150L).start()
-                            Toast.makeText(requireContext(), "加载 UP 动态失败: ${th?.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    override fun onFailure(th: Throwable?) = fail(th?.message)
                 })
             }
         }

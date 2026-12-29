@@ -14,6 +14,8 @@ import tv.bbll.revive.R
 import tv.bbll.revive.util.ImageUrlUtils
 import tv.bbll.revive.util.ThemePalette
 
+enum class MediaKind { VIDEO, PGC, LIVE, USER, UNSUPPORTED }
+
 data class MediaCardItem(
     val title: String,
     val coverUrl: String,
@@ -27,25 +29,28 @@ data class MediaCardItem(
     val cid: Long = 0L,
     val resumeSec: Long = 0L,
     val seasonId: Long = 0L,
-    val extraId: String = "",
-    val isLive: Boolean = false,
+    val epId: Long = 0L,
+    val kind: MediaKind = MediaKind.VIDEO,
+    val upMid: String = "",
+    val feedId: FeedEntryId? = null,
     val roomId: Long = 0L,
     val pubTimestampSec: Long = 0L
-)
+) {
+    val isLive: Boolean get() = kind == MediaKind.LIVE
+}
 
 class VideoGridAdapter(
     private val itemWidthPx: Int = 0,
-    private val onLongClick: ((MediaCardItem, Int) -> Boolean)? = null,
+    private val onLongClick: ((MediaCardItem) -> Boolean)? = null,
     private val onClick: (MediaCardItem) -> Unit
 ) : RecyclerView.Adapter<VideoGridAdapter.VH>() {
 
     private val items = mutableListOf<MediaCardItem>()
 
-    fun removeItemAt(position: Int) {
-        if (position in items.indices) {
-            items.removeAt(position)
-            notifyItemRemoved(position)
-        }
+    fun removeItem(id: FeedEntryId): Int {
+        val position = items.removeById(id)
+        if (position >= 0) notifyItemRemoved(position)
+        return position
     }
 
     fun submitList(newItems: List<MediaCardItem>, append: Boolean = false) {
@@ -92,6 +97,10 @@ class VideoGridAdapter(
         }
         holder.playCount.text = item.playCountText
         holder.danmakuCount.text = item.danmakuText
+        holder.playCount.visibility = if (item.playCountText.isBlank()) View.GONE else View.VISIBLE
+        holder.playIcon.visibility = holder.playCount.visibility
+        holder.danmakuCount.visibility = if (item.danmakuText.isBlank()) View.GONE else View.VISIBLE
+        holder.danmakuIcon.visibility = holder.danmakuCount.visibility
         holder.duration.text = item.durationText
 
         val placeholderRes = ThemePalette.videoPlaceholderRes(holder.image.context)
@@ -107,12 +116,15 @@ class VideoGridAdapter(
             .dontAnimate()
             .into(holder.image)
 
-        holder.clickView.setOnClickListener { onClick(item) }
+        holder.clickView.setOnClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) onClick(items[pos])
+        }
         holder.clickView.isLongClickable = (onLongClick != null)
         if (onLongClick != null) {
             holder.clickView.setOnLongClickListener {
                 val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) onLongClick.invoke(items[pos], pos) else false
+                if (pos != RecyclerView.NO_POSITION) onLongClick.invoke(items[pos]) else false
             }
         } else {
             holder.clickView.setOnLongClickListener(null)
@@ -130,6 +142,8 @@ class VideoGridAdapter(
         val image: AppCompatImageView = itemView.findViewById(R.id.imageView)
         val title: AppCompatTextView = itemView.findViewById(R.id.textView)
         val owner: AppCompatTextView = itemView.findViewById(R.id.textView_owner)
+        val playIcon: View = itemView.findViewById(R.id.icon_play_count)
+        val danmakuIcon: View = itemView.findViewById(R.id.icon_danmaku)
         val playCount: AppCompatTextView = itemView.findViewById(R.id.text_play_count)
         val danmakuCount: AppCompatTextView = itemView.findViewById(R.id.text_danmaku_count)
         val duration: AppCompatTextView = itemView.findViewById(R.id.text_duration)

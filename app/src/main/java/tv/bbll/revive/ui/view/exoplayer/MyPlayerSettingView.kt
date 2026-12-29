@@ -75,7 +75,8 @@ class MyPlayerSettingView @JvmOverloads constructor(
         val screenWidth = resources.displayMetrics.widthPixels
         val drawerWidth = (screenWidth * 0.29f).toInt()
             .coerceIn(context.dp(330f), context.dp(390f))
-        val panelMargin = context.dp(14f)
+        val insetX = resources.getDimensionPixelSize(R.dimen.tv_edge_horizontal)
+        val insetY = resources.getDimensionPixelSize(R.dimen.tv_edge_vertical)
 
         val drawer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -88,7 +89,7 @@ class MyPlayerSettingView @JvmOverloads constructor(
             )
             clipToOutline = true
             layoutParams = LayoutParams(drawerWidth, LayoutParams.MATCH_PARENT, Gravity.END).apply {
-                setMargins(0, panelMargin, panelMargin, panelMargin)
+                setMargins(0, insetY, insetX, insetY)
             }
         }
 

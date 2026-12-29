@@ -1,7 +1,7 @@
 package tv.bbll.revive.network.response;
 
 import tv.bbll.revive.model.favorite.FolderDetailModel;
-import tv.bbll.revive.model.video.HistoryVideoModel;
+import tv.bbll.revive.model.favorite.FavoriteMediaModel;
 import java.io.Serializable;
 import java.util.List;
 import com.google.gson.annotations.SerializedName;
@@ -16,7 +16,7 @@ public final class FavoriteFolderDetailWrapper implements Serializable {
     private FolderDetailModel info;
 
     @SerializedName("medias")
-    private List<HistoryVideoModel> medias;
+    private List<FavoriteMediaModel> medias;
 
     public final boolean getHas_more() {
         return this.has_more;
@@ -26,7 +26,7 @@ public final class FavoriteFolderDetailWrapper implements Serializable {
         return this.info;
     }
 
-    public final List<HistoryVideoModel> getMedias() {
+    public final List<FavoriteMediaModel> getMedias() {
         return this.medias;
     }
 
@@ -38,7 +38,7 @@ public final class FavoriteFolderDetailWrapper implements Serializable {
         this.info = folderDetailModel;
     }
 
-    public final void setMedias(List<HistoryVideoModel> list) {
+    public final void setMedias(List<FavoriteMediaModel> list) {
         this.medias = list;
     }
 

@@ -27,6 +27,7 @@ class CastManager(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
     private var bridgeRef: WeakReference<CastPlayerBridge>? = null
 
     private val commandDispatcher = CastCommandDispatcher(

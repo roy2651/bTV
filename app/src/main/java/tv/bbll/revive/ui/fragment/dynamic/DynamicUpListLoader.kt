@@ -74,10 +74,7 @@ class DynamicUpListLoader(
         val pageToFetch = followingPage
         scopeProvider().launch {
             val res = biliExtApi.fetchFollowings(vmid = myMid, page = pageToFetch, pageSize = 50)
-            if (!isHostAlive() || gen != followingLoadGeneration) {
-                followingLoading = false
-                return@launch
-            }
+            if (!isHostAlive() || gen != followingLoadGeneration) return@launch
             followingLoading = false
             if (!res.ok) {
                 followingHasMore = false
@@ -142,10 +139,7 @@ class DynamicUpListLoader(
         onSubmitList(listOf(UpEntry(null, ALL_UPLOADS_LABEL, null)), selectedUidProvider())
         scopeProvider().launch {
             withContext(Dispatchers.IO) { upLatestPubCache.loadIfNeeded() }
-            if (!isHostAlive() || gen != followingLoadGeneration) {
-                followingLoading = false
-                return@launch
-            }
+            if (!isHostAlive() || gen != followingLoadGeneration) return@launch
 
             // Phase 1: Scan recent video dynamic feed pages to get fresh upload timestamps for active UPs.
             val recentRaw = mutableListOf<UpListSorter.SortableUp>()
@@ -157,10 +151,7 @@ class DynamicUpListLoader(
 
             while (feedHasMore && feedPage <= MAX_UPDATE_FEED_PAGES) {
                 val res = biliExtApi.fetchDynamicVideoFeedUps(page = feedPage, offset = feedOffset)
-                if (!isHostAlive() || gen != followingLoadGeneration) {
-                    followingLoading = false
-                    return@launch
-                }
+                if (!isHostAlive() || gen != followingLoadGeneration) return@launch
                 if (!res.ok) break
                 for (entry in res.entries) {
                     val uidStr = entry.mid.toString()
@@ -186,10 +177,7 @@ class DynamicUpListLoader(
                 feedPage++
             }
 
-            if (!isHostAlive() || gen != followingLoadGeneration) {
-                followingLoading = false
-                return@launch
-            }
+            if (!isHostAlive() || gen != followingLoadGeneration) return@launch
 
             // Phase 2: Load all followed UPs for global update-time sorting.
             val allFollowings = fetchAllFollowings(gen) ?: return@launch
@@ -278,10 +266,7 @@ class DynamicUpListLoader(
         var more = true
         while (more && page <= MAX_FOLLOWING_PAGES) {
             val res = biliExtApi.fetchFollowings(vmid = myMid, page = page, pageSize = 50)
-            if (!isHostAlive() || gen != followingLoadGeneration) {
-                followingLoading = false
-                return null
-            }
+            if (!isHostAlive() || gen != followingLoadGeneration) return null
             if (!res.ok) break
             for (entry in res.entries) {
                 allFollowings.add(
@@ -296,10 +281,7 @@ class DynamicUpListLoader(
             more = res.hasMore
             page++
         }
-        if (!isHostAlive() || gen != followingLoadGeneration) {
-            followingLoading = false
-            return null
-        }
+        if (!isHostAlive() || gen != followingLoadGeneration) return null
         return allFollowings
     }
 

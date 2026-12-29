@@ -1,5 +1,6 @@
 package tv.bbll.revive.ui.adapter
 
+import tv.bbll.revive.model.favorite.FavoriteMediaModel
 import tv.bbll.revive.model.lane.LaneItemModel
 import tv.bbll.revive.model.live.LiveRoomItem
 import tv.bbll.revive.model.search.SearchItemModel
@@ -16,25 +17,41 @@ import tv.bbll.revive.util.FormatUtils
 object MediaCardMapper {
 
     fun fromVideo(v: VideoModel, fallbackUpName: String = ""): MediaCardItem {
-        val views = v.stat?.view ?: 0L
-        val dm = v.stat?.danmaku ?: 0L
+        val epId = v.epid.takeIf { it > 0 } ?: v.bangumi?.ep_id ?: 0L
+        val seasonId = v.bangumi?.season?.season_id ?: 0L
         val pubSec = if (v.pubdate > 0L) v.pubdate else v.pub_time
         return MediaCardItem(
             title = v.title.orEmpty(),
             coverUrl = if (!v.pic.isNullOrEmpty()) v.pic else v.cover.orEmpty(),
             upName = v.owner?.name.orEmpty().ifEmpty { fallbackUpName },
             pubTimeText = FormatUtils.formatRelativeTime(pubSec),
-            playCountText = FormatUtils.formatCount(views),
-            danmakuText = FormatUtils.formatCount(dm),
+            playCountText = v.stat?.view?.let(FormatUtils::formatCount).orEmpty(),
+            danmakuText = v.stat?.danmaku?.let(FormatUtils::formatCount).orEmpty(),
             durationText = FormatUtils.formatDuration(v.duration),
             bvid = v.bvid.orEmpty(),
             aid = v.aid,
             cid = v.cid,
+            kind = if (epId > 0 || seasonId > 0) MediaKind.PGC else MediaKind.VIDEO,
+            seasonId = seasonId,
+            epId = epId,
             pubTimestampSec = pubSec
         )
     }
 
     fun fromHistory(h: HistoryVideoModel): MediaCardItem {
+        val history = h.history
+        val business = history?.business.orEmpty()
+        val kind = when (business) {
+            "archive" -> MediaKind.VIDEO
+            "live" -> MediaKind.LIVE
+            "pgc" -> MediaKind.PGC
+            else -> MediaKind.UNSUPPORTED
+        }
+        val oid = history?.oid ?: 0L
+        val keyId = h.kid.takeIf { it > 0 } ?: oid
+        val feedId = if (keyId > 0 && kind != MediaKind.UNSUPPORTED) {
+            FeedEntryId.History("${business}_$keyId")
+        } else null
         val resume = if (h.progress > 0L && (h.duration <= 0L || h.progress < h.duration - 5L)) h.progress else 0L
         val durLabel = if (h.progress > 0L && h.duration > 0L) {
             "${FormatUtils.formatDuration(h.progress)}/${FormatUtils.formatDuration(h.duration)}"
@@ -46,24 +63,36 @@ object MediaCardMapper {
             coverUrl = h.cover.orEmpty(),
             upName = h.author_name.orEmpty(),
             pubTimeText = FormatUtils.formatRelativeTime(h.view_at),
-            durationText = durLabel,
-            bvid = h.history?.bvid.orEmpty(),
-            aid = h.history?.oid ?: 0L,
-            cid = h.history?.cid ?: 0L,
-            resumeSec = resume,
-            extraId = "archive_${h.history?.oid ?: h.kid}"
+            durationText = if (kind == MediaKind.LIVE) "直播" else durLabel,
+            kind = kind,
+            bvid = if (kind == MediaKind.VIDEO) history?.bvid.orEmpty() else "",
+            aid = if (kind == MediaKind.VIDEO) oid else 0L,
+            cid = history?.cid ?: 0L,
+            epId = if (kind == MediaKind.PGC) history?.epid ?: 0L else 0L,
+            seasonId = if (kind == MediaKind.PGC) history?.seasonId ?: 0L else 0L,
+            roomId = if (kind == MediaKind.LIVE) oid else 0L,
+            upMid = h.author_mid.orEmpty(),
+            resumeSec = if (kind == MediaKind.LIVE) 0L else resume,
+            feedId = feedId
         )
     }
 
-    fun fromFavorite(m: HistoryVideoModel): MediaCardItem = MediaCardItem(
+    fun fromFavorite(m: FavoriteMediaModel, folderId: Long): MediaCardItem = MediaCardItem(
         title = m.title.orEmpty(),
         coverUrl = m.cover.orEmpty(),
-        upName = m.author_name.orEmpty(),
-        pubTimeText = FormatUtils.formatRelativeTime(m.fav_time),
+        upName = m.upper?.name.orEmpty().ifBlank { m.authorName.orEmpty() },
+        pubTimeText = FormatUtils.formatRelativeTime(m.favTime),
         durationText = FormatUtils.formatDuration(m.duration),
         bvid = m.bvid.orEmpty(),
-        aid = m.history?.oid ?: 0L
+        kind = if (m.type == 2 || !m.bvid.isNullOrBlank()) MediaKind.VIDEO else MediaKind.UNSUPPORTED,
+        aid = if (m.type == 2) m.id else 0L,
+        feedId = if (m.id > 0 && m.type > 0 && folderId > 0) {
+            FeedEntryId.Favorite(folderId, m.id, m.type)
+        } else null
     )
+
+    fun fromWatchLater(v: VideoModel): MediaCardItem =
+        fromVideo(v).copy(feedId = v.aid.takeIf { it > 0 }?.let { FeedEntryId.WatchLater(it) })
 
     fun fromLiveRoom(r: LiveRoomItem): MediaCardItem = MediaCardItem(
         title = r.title.orEmpty(),
@@ -71,8 +100,8 @@ object MediaCardMapper {
         upName = r.uname.orEmpty(),
         playCountText = FormatUtils.formatCount(r.online),
         durationText = r.area_v2_name.orEmpty(),
-        bvid = r.uid.orEmpty(),
-        isLive = true,
+        kind = MediaKind.LIVE,
+        upMid = r.uid.orEmpty(),
         roomId = r.roomid
     )
 
@@ -81,7 +110,9 @@ object MediaCardMapper {
         coverUrl = s.cover.orEmpty(),
         upName = s.subTitle.orEmpty().ifEmpty { s.desc.orEmpty() },
         durationText = s.new_ep?.index_show.orEmpty(),
-        aid = s.oid
+        kind = MediaKind.PGC,
+        epId = s.epId,
+        seasonId = s.season_id
     )
 
     fun fromFollowingSeries(s: SeriesModel): MediaCardItem = MediaCardItem(
@@ -89,8 +120,10 @@ object MediaCardMapper {
         coverUrl = s.horizontal_cover_16_9.orEmpty().ifEmpty { s.cover.orEmpty() },
         upName = s.progress.orEmpty().ifEmpty { s.new_ep?.index_show.orEmpty() },
         durationText = s.badge.orEmpty(),
-        aid = s.first_ep,
-        seasonId = s.season_id
+        kind = MediaKind.PGC,
+        epId = s.first_ep.takeIf { it > 0 } ?: s.first_ep_info?.id ?: 0L,
+        seasonId = s.season_id,
+        feedId = s.season_id.takeIf { it > 0 }?.let { FeedEntryId.Following(it) }
     )
 
     fun fromUserVideo(v: BiliExtApi.UserVideoEntry, fallbackAuthor: String = ""): MediaCardItem = MediaCardItem(
@@ -131,6 +164,12 @@ object MediaCardMapper {
     )
 
     fun fromSearchItem(s: SearchItemModel, searchType: SearchType, cleanTitle: String): MediaCardItem {
+        val kind = when (searchType) {
+            SearchType.Animation, SearchType.FilmAndTv -> MediaKind.PGC
+            SearchType.LiveRoom -> MediaKind.LIVE
+            SearchType.User -> MediaKind.USER
+            SearchType.Video -> MediaKind.VIDEO
+        }
         val cover = when (searchType) {
             SearchType.User -> s.upic.orEmpty().ifEmpty { s.pic.orEmpty() }
             SearchType.Animation, SearchType.FilmAndTv, SearchType.LiveRoom -> s.cover.orEmpty().ifEmpty { s.pic.orEmpty() }
@@ -150,9 +189,12 @@ object MediaCardMapper {
             playCountText = if (searchType == SearchType.Video) FormatUtils.formatCount(s.play) else "",
             danmakuText = if (searchType == SearchType.Video) FormatUtils.formatCount(s.video_review) else "",
             durationText = if (searchType == SearchType.Video) s.duration.orEmpty() else s.index_show.orEmpty(),
-            bvid = if (searchType == SearchType.User) s.mid.orEmpty() else s.bvid.orEmpty(),
-            aid = if (s.aid > 0L) s.aid else s.id,
-            isLive = (searchType == SearchType.LiveRoom),
+            kind = kind,
+            upMid = s.mid.orEmpty(),
+            bvid = if (kind == MediaKind.VIDEO) s.bvid.orEmpty() else "",
+            aid = if (kind == MediaKind.VIDEO) s.aid.takeIf { it > 0 } ?: s.id else 0L,
+            epId = if (kind == MediaKind.PGC) s.epId else 0L,
+            seasonId = if (kind == MediaKind.PGC) s.pgc_season_id else 0L,
             roomId = s.roomid
         )
     }

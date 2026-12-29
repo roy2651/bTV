@@ -1,52 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout android:background="@color/transparent" android:layout_width="@dimen/px180" android:layout_height="match_parent"
-  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/button_search" android:background="@drawable/tab_round_background" android:padding="@dimen/px18" android:focusable="true" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginTop="@dimen/px32" android:contentDescription="@string/search" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" app:srcCompat="@drawable/icon_search" app:tint="?tabBarNormal" />
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/button_home" android:background="@drawable/tab_round_background" android:padding="@dimen/px10" android:focusable="true" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginTop="@dimen/px20" android:contentDescription="@string/home" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/button_search" app:srcCompat="@drawable/icon_home" app:tint="?tabBarNormal" />
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/button_category" android:background="@drawable/tab_round_background" android:padding="@dimen/px10" android:focusable="true" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginTop="@dimen/px20" android:contentDescription="@string/zone" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/button_home" app:srcCompat="@drawable/tab_recommend" app:tint="?tabBarNormal" />
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/button_dynamic" android:background="@drawable/tab_round_background" android:padding="@dimen/px12" android:focusable="true" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginTop="@dimen/px20" android:contentDescription="@string/dynamic" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/button_category" app:srcCompat="@drawable/tab_dynamic" app:tint="?tabBarNormal" />
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/button_live" android:background="@drawable/tab_round_background" android:padding="@dimen/px12" android:focusable="true" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginTop="@dimen/px20" android:contentDescription="@string/live" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/button_dynamic" app:srcCompat="@drawable/tab_live" app:tint="?tabBarNormal" />
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/button_me" android:background="@drawable/tab_round_background" android:padding="@dimen/px12" android:focusable="true" android:nextFocusDown="@id/image_avatar" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginTop="@dimen/px20" android:contentDescription="@string/me" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/button_live" app:srcCompat="@drawable/tab_me" app:tint="?tabBarNormal" />
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/image_avatar" android:background="@drawable/tab_round_background" android:padding="@dimen/px10" android:focusable="true" android:nextFocusUp="@id/button_me" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginBottom="@dimen/px20" android:scaleType="centerCrop" android:contentDescription="@string/user" app:layout_constraintBottom_toTopOf="@id/button_setting" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:srcCompat="@mipmap/default_avatar" />
-    <androidx.appcompat.widget.AppCompatImageView android:id="@id/button_setting" android:background="@drawable/tab_round_background" android:padding="@dimen/px14" android:focusable="true" android:clickable="true" android:layout_width="@dimen/px70" android:layout_height="@dimen/px70" android:layout_marginBottom="@dimen/px32" android:contentDescription="@string/setting" app:layout_constraintBottom_toBottomOf="parent" android:layout_marginStart="@dimen/px15" app:layout_constraintStart_toStartOf="parent" app:srcCompat="@drawable/icon_setting" app:tint="?android:textColorPrimary" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="搜索" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/button_search"
-        app:layout_constraintTop_toTopOf="@id/button_search" app:layout_constraintBottom_toBottomOf="@id/button_search" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="首页" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/button_home"
-        app:layout_constraintTop_toTopOf="@id/button_home" app:layout_constraintBottom_toBottomOf="@id/button_home" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="分区" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/button_category"
-        app:layout_constraintTop_toTopOf="@id/button_category" app:layout_constraintBottom_toBottomOf="@id/button_category" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="关注" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/button_dynamic"
-        app:layout_constraintTop_toTopOf="@id/button_dynamic" app:layout_constraintBottom_toBottomOf="@id/button_dynamic" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="直播" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/button_live"
-        app:layout_constraintTop_toTopOf="@id/button_live" app:layout_constraintBottom_toBottomOf="@id/button_live" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="我的" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/button_me"
-        app:layout_constraintTop_toTopOf="@id/button_me" app:layout_constraintBottom_toBottomOf="@id/button_me" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="账号" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/image_avatar"
-        app:layout_constraintTop_toTopOf="@id/image_avatar" app:layout_constraintBottom_toBottomOf="@id/image_avatar" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="设置" android:textSize="@dimen/px30" android:textColor="?android:textColorPrimary"
-        android:importantForAccessibility="no" android:layout_marginStart="@dimen/px10"
-        app:layout_constraintStart_toEndOf="@id/button_setting"
-        app:layout_constraintTop_toTopOf="@id/button_setting" app:layout_constraintBottom_toBottomOf="@id/button_setting" />
-</androidx.constraintlayout.widget.ConstraintLayout>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingTop="@dimen/tv_edge_vertical"
+    android:paddingEnd="10dp"
+    android:paddingBottom="@dimen/tv_edge_vertical">
+
+    <LinearLayout android:id="@id/button_search" style="@style/TvNavigationItem">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/icon_search" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/search" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@id/button_home" style="@style/TvNavigationItem">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/icon_home" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/home" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@id/button_category" style="@style/TvNavigationItem">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/tab_recommend" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/zone" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@id/button_dynamic" style="@style/TvNavigationItem">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/tab_dynamic" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/rail_following" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@id/button_live" style="@style/TvNavigationItem">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/tab_live" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/live" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@id/button_me" style="@style/TvNavigationItem" android:nextFocusDown="@id/rail_account">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/tab_me" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/me" />
+    </LinearLayout>
+
+    <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+    <LinearLayout android:id="@+id/rail_account" style="@style/TvNavigationItem" android:nextFocusUp="@id/button_me">
+        <androidx.appcompat.widget.AppCompatImageView android:id="@+id/rail_avatar"
+            style="@style/TvNavigationIcon" app:srcCompat="@mipmap/default_avatar" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/rail_account" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@id/button_setting" style="@style/TvNavigationItem" android:layout_marginBottom="0dp">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/icon_setting" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/setting" />
+    </LinearLayout>
+</LinearLayout>

@@ -94,6 +94,62 @@ object ContinuationPlanner {
         return null
     }
 
+    internal const val REPEAT_ONE = -1
+
+    internal fun cycleMode(current: Int): Int = when (current) {
+        AppPreferences.CONTINUATION_NONE -> AppPreferences.CONTINUATION_PLAYLIST_NEXT
+        REPEAT_ONE -> AppPreferences.CONTINUATION_NONE
+        else -> REPEAT_ONE
+    }
+
+    internal fun pgcEpisodes(
+        pgcDetail: EpisodesDetailModel,
+        seasonId: Long,
+        includePvSections: Boolean
+    ): List<NextAction.PlayPgcEpisode> {
+        val seasonTitle = pgcDetail.season_title.orEmpty()
+        val combined = mutableListOf<NextAction.PlayPgcEpisode>()
+        pgcDetail.episodes.orEmpty().forEach { ep ->
+            if (ep.id <= 0L) return@forEach
+            val epTitle = listOfNotNull(ep.title, ep.long_title)
+                .filter { it.isNotBlank() }.distinct().joinToString(" ").ifEmpty { "第 ${combined.size + 1} 集" }
+            combined.add(
+                NextAction.PlayPgcEpisode(
+                    epId = ep.id,
+                    seasonId = seasonId,
+                    aid = ep.aid,
+                    bvid = ep.bvid.orEmpty(),
+                    cid = ep.cid,
+                    title = listOf(seasonTitle, epTitle).filter { it.isNotEmpty() }.joinToString(" - "),
+                    isPgcEp = true
+                )
+            )
+        }
+        if (includePvSections) {
+            pgcDetail.section.orEmpty().forEach { sec ->
+                val secTitle = sec.title.orEmpty()
+                sec.episodes.orEmpty().forEach pv@{ pv ->
+                    if (pv.id <= 0L && pv.aid <= 0L && pv.bvid.isNullOrEmpty()) return@pv
+                    val pvTitle = pv.title.orEmpty()
+                    combined.add(
+                        NextAction.PlayPgcEpisode(
+                            epId = pv.id,
+                            seasonId = seasonId,
+                            aid = pv.aid,
+                            bvid = pv.bvid.orEmpty(),
+                            cid = pv.cid,
+                            title = listOf(seasonTitle, secTitle, pvTitle)
+                                .filter { it.isNotEmpty() }
+                                .joinToString(" - "),
+                            isPgcEp = pv.id > 0L
+                        )
+                    )
+                }
+            }
+        }
+        return combined
+    }
+
     fun resolveAdjacent(
         ctx: CurrentContext,
         delta: Int,
@@ -102,43 +158,7 @@ object ContinuationPlanner {
         if (ctx.isLive) return null
         val pgcDetail = ctx.pgcDetail
         if (pgcDetail != null && (ctx.epId > 0L || ctx.seasonId > 0L)) {
-            val seasonTitle = pgcDetail.season_title.orEmpty()
-            val combined = mutableListOf<NextAction.PlayPgcEpisode>()
-            pgcDetail.episodes.orEmpty().forEach { ep ->
-                val epTitle = ep.long_title.orEmpty().ifEmpty { ep.title.orEmpty() }
-                combined.add(
-                    NextAction.PlayPgcEpisode(
-                        epId = ep.id,
-                        seasonId = ctx.seasonId,
-                        aid = ep.aid,
-                        bvid = ep.bvid.orEmpty(),
-                        cid = ep.cid,
-                        title = listOf(seasonTitle, epTitle).filter { it.isNotEmpty() }.joinToString(" - "),
-                        isPgcEp = true
-                    )
-                )
-            }
-            if (includePvSections) {
-                pgcDetail.section.orEmpty().forEach { sec ->
-                    val secTitle = sec.title.orEmpty()
-                    sec.episodes.orEmpty().forEach { pv ->
-                        val pvTitle = pv.title.orEmpty()
-                        combined.add(
-                            NextAction.PlayPgcEpisode(
-                                epId = pv.id,
-                                seasonId = ctx.seasonId,
-                                aid = pv.aid,
-                                bvid = pv.bvid.orEmpty(),
-                                cid = pv.cid,
-                                title = listOf(seasonTitle, secTitle, pvTitle)
-                                    .filter { it.isNotEmpty() }
-                                    .joinToString(" - "),
-                                isPgcEp = pv.id > 0L
-                            )
-                        )
-                    }
-                }
-            }
+            val combined = pgcEpisodes(pgcDetail, ctx.seasonId, includePvSections)
             if (combined.size > 1) {
                 val idx = combined.indexOfFirst {
                     (ctx.epId > 0L && it.epId == ctx.epId) ||

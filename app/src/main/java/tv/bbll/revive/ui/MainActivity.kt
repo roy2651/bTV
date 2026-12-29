@@ -12,6 +12,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,11 +117,14 @@ class MainActivity : AppCompatActivity() {
         )
 
         mainCastBridge = MainCastBridge(
-            context = this,
-            isHostAlive = { !isFinishing && !isDestroyed },
+            canNavigate = {
+                !isFinishing && !isDestroyed && !supportFragmentManager.isStateSaved &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            },
+            notifyPlay = { Toast.makeText(this, "收到投屏: $it", Toast.LENGTH_SHORT).show() },
             currentPlayerFragment = { currentPlayerFragment() },
-            popPlayerImmediate = { runCatching { supportFragmentManager.popBackStackImmediate() } },
-            popPlayer = { runCatching { supportFragmentManager.popBackStack() } },
+            popPlayerImmediate = { supportFragmentManager.popBackStackImmediate() },
+            popPlayer = { supportFragmentManager.popBackStack() },
             postDelayed = { delayMs, block -> window.decorView.postDelayed(block, delayMs) },
             openLivePlayer = { roomId, title -> openLivePlayer(roomId, title) },
             openPgcPlayer = { epId, seasonId, cid, aid, title, resumeSec ->
@@ -183,6 +187,11 @@ class MainActivity : AppCompatActivity() {
                 handleBackNavigation()
             }
         })
+    }
+
+    override fun onResumeFragments() {
+        super.onResumeFragments()
+        mainCastBridge.onHostResumed()
     }
 
     override fun onDestroy() {
@@ -483,7 +492,7 @@ class MainActivity : AppCompatActivity() {
             isSelf = isSelfProfile,
             onSelectVideo = { item ->
                 if (item.isLive) {
-                    openLivePlayer(item.roomId, item.title, item.upName, item.bvid)
+                    openLivePlayer(item.roomId, item.title, item.upName, item.upMid)
                 } else {
                     openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, bypassDetail = true)
                 }

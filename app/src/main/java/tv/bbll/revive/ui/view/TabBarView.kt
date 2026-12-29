@@ -3,6 +3,7 @@ package tv.bbll.revive.ui.view
 import android.content.Context
 import android.util.AttributeSet
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatImageView
 import com.bumptech.glide.Glide
@@ -21,37 +22,21 @@ class TabBarView @JvmOverloads constructor(
 
     var onTabSelected: ((Tab) -> Unit)? = null
 
-    val buttonSearch: AppCompatImageView
-    val buttonHome: AppCompatImageView
-    val buttonCategory: AppCompatImageView
-    val buttonDynamic: AppCompatImageView
-    val buttonLive: AppCompatImageView
-    val buttonMe: AppCompatImageView
-    val imageAvatar: AppCompatImageView
-    val buttonSetting: AppCompatImageView
-
-    private val tabButtons: Map<Tab, AppCompatImageView>
+    private val imageAvatar: AppCompatImageView
+    private val tabButtons: Map<Tab, View>
 
     init {
         LayoutInflater.from(context).inflate(R.layout.view_tab_bar, this, true)
-        buttonSearch = findViewById(R.id.button_search)
-        buttonHome = findViewById(R.id.button_home)
-        buttonCategory = findViewById(R.id.button_category)
-        buttonDynamic = findViewById(R.id.button_dynamic)
-        buttonLive = findViewById(R.id.button_live)
-        buttonMe = findViewById(R.id.button_me)
-        imageAvatar = findViewById(R.id.image_avatar)
-        buttonSetting = findViewById(R.id.button_setting)
-
+        imageAvatar = findViewById(R.id.rail_avatar)
         tabButtons = mapOf(
-            Tab.SEARCH to buttonSearch,
-            Tab.HOME to buttonHome,
-            Tab.CATEGORY to buttonCategory,
-            Tab.DYNAMIC to buttonDynamic,
-            Tab.LIVE to buttonLive,
-            Tab.ME to buttonMe,
-            Tab.AVATAR to imageAvatar,
-            Tab.SETTING to buttonSetting
+            Tab.SEARCH to findViewById(R.id.button_search),
+            Tab.HOME to findViewById(R.id.button_home),
+            Tab.CATEGORY to findViewById(R.id.button_category),
+            Tab.DYNAMIC to findViewById(R.id.button_dynamic),
+            Tab.LIVE to findViewById(R.id.button_live),
+            Tab.ME to findViewById(R.id.button_me),
+            Tab.AVATAR to findViewById(R.id.rail_account),
+            Tab.SETTING to findViewById(R.id.button_setting)
         )
 
         tabButtons.forEach { (tab, view) ->
@@ -82,6 +67,7 @@ class TabBarView @JvmOverloads constructor(
                 .error(R.mipmap.default_avatar)
                 .into(imageAvatar)
         } else {
+            Glide.with(context).clear(imageAvatar)
             imageAvatar.setImageResource(R.mipmap.default_avatar)
         }
     }

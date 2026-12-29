@@ -27,7 +27,7 @@ internal data class SeriesPosterCard(
     val badgeText: String,
     val badgeColorHex: String,
     val seasonId: Long,
-    val aid: Long
+    val epId: Long = 0L
 )
 
 internal sealed class SeriesLaneEntry {
@@ -208,7 +208,7 @@ internal class SeriesLaneAdapter(
                         badgeText = badge,
                         badgeColorHex = "#CCFB7299",
                         seasonId = ep.season_id,
-                        aid = 0L
+                        epId = if (ep.published == 1) ep.episode_id else 0L
                     )
                 }
                 holder.rowRv.adapter = PosterRowAdapter(cards, onCardClick, null)

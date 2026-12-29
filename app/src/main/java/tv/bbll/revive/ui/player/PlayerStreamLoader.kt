@@ -19,6 +19,23 @@ internal class PlayerStreamLoader(
     private val networkManager: NetworkManager,
     private val isHostAlive: () -> Boolean
 ) {
+    companion object {
+        internal fun deliverDetail(
+            response: BaseResponse<VideoDetailModel>?,
+            onDetail: (VideoDetailModel) -> Unit,
+            onError: (String) -> Unit
+        ) {
+            val detail = response?.data
+            if (response?.code == 0 && detail?.view != null) {
+                onDetail(detail)
+            } else {
+                val reason = response?.message.orEmpty().ifBlank {
+                    if (response == null) "空响应" else "无可用视频信息（${response.code}）"
+                }
+                onError("获取视频详情失败：$reason")
+            }
+        }
+    }
 
     fun loadVideoDetail(
         aid: Long?,
@@ -32,8 +49,7 @@ internal class PlayerStreamLoader(
             object : NetResultCallback<BaseResponse<VideoDetailModel>> {
                 override fun onResponse(response: BaseResponse<VideoDetailModel>?) {
                     if (!isHostAlive()) return
-                    val detail = response?.data ?: return
-                    onDetail(detail)
+                    deliverDetail(response, onDetail, onError)
                 }
 
                 override fun onFailure(th: Throwable?) {
