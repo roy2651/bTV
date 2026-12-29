@@ -1,0 +1,178 @@
+app/src/main/java/tv/bbll/revive/ui/fragment/dynamic/DynamicFeedRequests.kt
+  s_77b7cd2084b2f6::t_3ee9ae86bba4f5 1-46
+app/src/test/java/tv/bbll/revive/network/SessionCookiesTest.kt
+  s_77b7cd2084b2f6::t_02b020c2673bfe 44,47,50
+  s_77b7cd2084b2f6::t_a1c375da566e29 1-43,45-46,48-49,51-68
+app/src/main/java/tv/bbll/revive/ui/player/LiveDanmakuSession.kt
+  s_77b7cd2084b2f6::t_e2a62658592ad0 1-61
+app/src/main/java/tv/bbll/revive/ui/fragment/SearchPagination.kt
+  s_77b7cd2084b2f6::t_fe969f4aad1bd2 1-34
+app/src/test/java/tv/bbll/revive/ui/adapter/MediaCardMapperTest.kt
+  s_77b7cd2084b2f6::t_02b2c2961bb4b3 1-7,9-21,23-36,38-67,77-134
+  s_77b7cd2084b2f6::t_8766b39a83b47a 8,68-76
+  s_77b7cd2084b2f6::t_54eadfc6b44c65 22,37
+app/src/main/java/tv/bbll/revive/ui/fragment/LiveFragment.kt
+  s_77b7cd2084b2f6::t_b33ef561824398 159
+app/src/main/res/layout/fragment_live.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 7-8
+  s_77b7cd2084b2f6::t_dfd4889d3aace1 10
+app/src/main/java/tv/bbll/revive/network/chat/WebSocketEcho.java
+  s_77b7cd2084b2f6::t_27c3c8e7f6d05e 23-25,43-47,49-50,121-128,130-134,161-163,176,182,195-199,205-213,217-222,227-229,262,264-265,270-273
+app/src/test/java/tv/bbll/revive/data/account/AccountSessionStateTest.kt
+  s_77b7cd2084b2f6::t_a1c375da566e29 1-44
+app/src/main/res/layout/activity_main.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 5,7
+app/src/test/java/tv/bbll/revive/ui/MainCastBridgeTest.kt
+  s_77b7cd2084b2f6::t_525cc05b4258e1 1-46
+app/src/test/java/tv/bbll/revive/ui/fragment/SearchPaginationTest.kt
+  s_77b7cd2084b2f6::t_02b2c2961bb4b3 1-34
+app/src/main/res/layout/fragment_me.xml
+  s_77b7cd2084b2f6::t_dfd4889d3aace1 5
+app/src/test/java/tv/bbll/revive/ui/fragment/dynamic/DynamicFeedRequestsTest.kt
+  s_77b7cd2084b2f6::t_a1c375da566e29 1-46
+app/src/main/java/tv/bbll/revive/ui/player/PlayerSettingsMenuController.kt
+  s_77b7cd2084b2f6::t_c8fcac1fe5c857 31,385
+app/src/main/java/tv/bbll/revive/ui/fragment/dynamic/DynamicUpListLoader.kt
+  s_77b7cd2084b2f6::t_3ee9ae86bba4f5 77,142,154,180,269,284
+app/src/main/java/tv/bbll/revive/ui/fragment/PgcEpisodeLauncher.kt
+  s_77b7cd2084b2f6::t_1a522730ab40c5 5,11-12,14-40,42,44-48,51-55,57-64,66-82
+app/src/main/java/tv/bbll/revive/model/favorite/FavoriteMediaModel.kt
+  s_77b7cd2084b2f6::t_7c6b7f20e30e25 1-18
+app/src/main/java/tv/bbll/revive/ui/fragment/AllSeriesFragment.kt
+  s_77b7cd2084b2f6::t_54eadfc6b44c65 261
+  s_77b7cd2084b2f6::t_70160169bf9625 44
+app/src/test/java/tv/bbll/revive/ui/player/ContinuationPlannerTest.kt
+  s_77b7cd2084b2f6::t_e64a38f0c98d2e 17-50
+app/src/main/java/tv/bbll/revive/model/search/SearchItemModel.java
+  s_77b7cd2084b2f6::t_7c6b7f20e30e25 34,37-39,183-184
+  s_77b7cd2084b2f6::t_30f026b163131e 185-186
+app/src/main/java/tv/bbll/revive/model/lane/LaneItemModel.java
+  s_77b7cd2084b2f6::t_54eadfc6b44c65 30-32,90-91
+  s_77b7cd2084b2f6::t_c0090768c6f8a1 92-93
+app/src/main/java/tv/bbll/revive/ui/fragment/SignInFragment.kt
+  s_77b7cd2084b2f6::t_02b020c2673bfe 19-21
+  s_77b7cd2084b2f6::t_874b6a67860f4d 16,25,38,82-90,92-97,99-105,108-110,112-113,116-124,126-139,141-158,161-162,164-169,188
+app/src/main/java/tv/bbll/revive/ui/MainCastBridge.kt
+  s_77b7cd2084b2f6::t_b23fb779f01e0f 16-17,27-38,40-45,58,85-87,92-95,101,107,114-116,118,122,128,134
+app/src/test/java/tv/bbll/revive/ui/player/LiveDanmakuSessionTest.kt
+  s_77b7cd2084b2f6::t_1ea1110b51ba1b 1-78
+app/src/main/res/layout/fragment_search_new.xml
+  s_77b7cd2084b2f6::t_dfd4889d3aace1 9
+app/src/main/res/layout/my_player_control_view.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 6
+app/src/main/java/tv/bbll/revive/data/account/AccountSessionState.kt
+  s_77b7cd2084b2f6::t_628b668a5c489a 1-36
+app/src/main/java/tv/bbll/revive/ui/fragment/SearchFragment.kt
+  s_77b7cd2084b2f6::t_fe969f4aad1bd2 47,82,182,195,199,352-353,459,461,463-464,469-478,483,488-492,510,523,529-533,535
+app/src/main/res/values/tv.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 1-10,21-58
+  s_77b7cd2084b2f6::t_bf53ea2d3ffdb7 11-20
+app/src/main/java/tv/bbll/revive/ui/adapter/VideoGridAdapter.kt
+  s_77b7cd2084b2f6::t_0215eca5bb65a7 17-18,32-35,38-40,44,50-53,100-103,127,145-146
+  s_77b7cd2084b2f6::t_6b4e60f667cbdb 119-122
+app/src/test/java/tv/bbll/revive/ui/adapter/FeedRemovalsTest.kt
+  s_77b7cd2084b2f6::t_02b2c2961bb4b3 1-34,36-53
+  s_77b7cd2084b2f6::t_6b4e60f667cbdb 35
+app/src/main/java/tv/bbll/revive/ui/MainAccountSessionController.kt
+  s_77b7cd2084b2f6::t_628b668a5c489a 7,20,34,38,41,56-58,61,83,89,121,128,140,153-155,170-171,173,178
+app/src/main/java/tv/bbll/revive/ui/player/PlayerDanmakuController.kt
+  s_77b7cd2084b2f6::t_10006d2a7cbbe9 27
+  s_77b7cd2084b2f6::t_dd1463c6628597 3,12-14,49,301,305-329,331,333-335,339,341,398-407,409,412-414,417-421,424-427
+app/src/main/java/tv/bbll/revive/ui/view/exoplayer/MyPlayerSettingView.kt
+  s_77b7cd2084b2f6::t_bf53ea2d3ffdb7 78-79,92
+app/src/main/java/tv/bbll/revive/ui/player/PlayerHeartbeatReporter.kt
+  s_77b7cd2084b2f6::t_c8fcac1fe5c857 18,35
+app/src/main/java/tv/bbll/revive/ui/player/VideoPlayerFragment.kt
+  s_77b7cd2084b2f6::t_3554c5363de914 75-85,108,181,191,194-201,274,292,294-297,383,459-461,614-618,631-639,641-657,668,712-729,731-732,734,736-745,747,749-753,755-756,759,762-763,768-801
+  s_77b7cd2084b2f6::t_e2a62658592ad0 1118,1188,1199-1200
+  s_77b7cd2084b2f6::t_36dda93e3fe53d 802,865-866,868-870,872-873,877-878,880-884,886,888-890,892-905,908,912-920,975-976,986,989-991,995-1014,1020,1033,1038-1041,1044-1047,1049-1053,1058,1061,1069,1097-1099,1103,1154-1157,1161-1164,1217
+  s_77b7cd2084b2f6::t_dd1463c6628597 1150
+  s_77b7cd2084b2f6::t_10006d2a7cbbe9 757-758,992-994,1133
+  s_77b7cd2084b2f6::t_b8e0d4a2130a98 803
+app/src/main/java/tv/bbll/revive/cast/CastManager.kt
+  s_77b7cd2084b2f6::t_b33ef561824398 30
+app/src/main/res/drawable/tab_round_background.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 2,5-7,13,16
+app/src/main/java/tv/bbll/revive/network/NetworkManager.java
+  s_77b7cd2084b2f6::t_02b020c2673bfe 1359
+  s_77b7cd2084b2f6::t_e2a070b95c68f3 80-82,161,163,188-191,198,314-318,320-324,490-495,510-514,518-524,527-537,1357-1358,1360-1369,1372-1374
+  s_77b7cd2084b2f6::t_b33ef561824398 223
+app/src/main/java/tv/bbll/revive/ui/fragment/SeriesLaneFragment.kt
+  s_77b7cd2084b2f6::t_70160169bf9625 38,258
+  s_77b7cd2084b2f6::t_54eadfc6b44c65 228
+app/src/main/java/tv/bbll/revive/ui/fragment/VideoFeedFragment.kt
+  s_77b7cd2084b2f6::t_6b4e60f667cbdb 339-342
+  s_77b7cd2084b2f6::t_da70bd4078f4fa 22-23,37,50-52,73-75,96-97,100,120,153,155,160-161,193,201,231,247,249-250,298,308,310-315,332,336-338,343-351,353,356,363-364,366,370,377-381,383
+app/src/main/java/tv/bbll/revive/model/video/HistoryModel.java
+  s_77b7cd2084b2f6::t_7c6b7f20e30e25 16,19-21,57-58
+  s_77b7cd2084b2f6::t_e7150b2ffe6043 59-60
+app/src/main/res/drawable/focus_background_round.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 4
+app/src/main/res/layout/fragment_category.xml
+  s_77b7cd2084b2f6::t_dfd4889d3aace1 4
+app/src/main/java/tv/bbll/revive/ui/player/PlayerKeyDispatcher.kt
+  s_77b7cd2084b2f6::t_c8fcac1fe5c857 20,57-58
+app/src/main/java/tv/bbll/revive/ui/adapter/FeedRemovals.kt
+  s_77b7cd2084b2f6::t_0215eca5bb65a7 1-21,25-34
+  s_77b7cd2084b2f6::t_6b4e60f667cbdb 22-24
+app/src/main/java/tv/bbll/revive/ui/fragment/SeriesLaneAdapters.kt
+  s_77b7cd2084b2f6::t_70160169bf9625 30,211
+app/src/main/res/color/tv_navigation_text.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 1-6
+app/src/main/java/tv/bbll/revive/network/response/FavoriteFolderDetailWrapper.java
+  s_77b7cd2084b2f6::t_7c6b7f20e30e25 4,19,29,41
+app/src/main/java/tv/bbll/revive/ui/adapter/MediaCardMapper.kt
+  s_77b7cd2084b2f6::t_54eadfc6b44c65 114
+  s_77b7cd2084b2f6::t_bfeec51e24f990 3,20-21,28-29,34-36,42-54,66-76,80,83-84,87-91,94-96,103-104,113,115,123-126,167-172,192-197
+app/src/main/java/tv/bbll/revive/network/BiliExtApi.kt
+  s_77b7cd2084b2f6::t_b33ef561824398 697-700,702-704,716,725
+  s_77b7cd2084b2f6::t_e2a070b95c68f3 191,198,208
+  s_77b7cd2084b2f6::t_236e54b5414bd2 295-300,302-313
+app/src/main/java/tv/bbll/revive/ui/MainActivity.kt
+  s_77b7cd2084b2f6::t_b33ef561824398 495
+  s_77b7cd2084b2f6::t_b23fb779f01e0f 15,120-124,126-127,192-194
+  s_77b7cd2084b2f6::t_b7b312dad44447 195-196
+app/src/main/res/layout/cell_video.xml
+  s_77b7cd2084b2f6::t_bbb92ee22998a8 2-116
+app/src/main/java/tv/bbll/revive/ui/dialog/profile/ProfileHeaderController.kt
+  s_77b7cd2084b2f6::t_628b668a5c489a 269-272
+app/src/main/java/tv/bbll/revive/ui/fragment/DynamicFragment.kt
+  s_77b7cd2084b2f6::t_3ee9ae86bba4f5 25,28,57,91,108,145,154,167,169,173,205,223-239,241,243-245,248,253-254,256,259,261-263,266
+app/src/main/java/tv/bbll/revive/ui/player/PlayerStreamLoader.kt
+  s_77b7cd2084b2f6::t_c8fcac1fe5c857 22-38,52
+app/src/main/res/layout/view_tab_bar.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 2-60
+app/src/main/java/tv/bbll/revive/ui/player/PlaybackSession.kt
+  s_77b7cd2084b2f6::t_c8fcac1fe5c857 1-56
+app/src/main/java/tv/bbll/revive/ui/player/ContinuationPlanner.kt
+  s_77b7cd2084b2f6::t_3554c5363de914 114
+  s_77b7cd2084b2f6::t_10006d2a7cbbe9 115,131-132
+  s_77b7cd2084b2f6::t_41029c486c3b56 97-113,116-130,133-152,161
+app/src/main/java/tv/bbll/revive/ui/view/TabBarView.kt
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 6,25-26,30,32-39,70
+app/src/main/res/layout/cell_setting.xml
+  s_77b7cd2084b2f6::t_9eeab7dec9af22 4-5
+app/src/main/java/tv/bbll/revive/network/SessionCookies.kt
+  s_77b7cd2084b2f6::t_02b020c2673bfe 38,40,43-44,52-53,55,77-80
+  s_77b7cd2084b2f6::t_1864060c3b4dbf 1-37,39,41-42,45-51,54,56-76,81-82
+app/src/test/java/tv/bbll/revive/ui/player/PlaybackSessionTest.kt
+  s_77b7cd2084b2f6::t_e64a38f0c98d2e 1-78
+app/src/main/res/layout/fragment_home.xml
+  s_77b7cd2084b2f6::t_dfd4889d3aace1 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8eabd82a8e7bcb99263b091700b84455a48a6740",
+  "prompts": {},
+  "sessions": {
+    "s_77b7cd2084b2f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1b9-4d86-7790-86ab-253cde5ce585",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "十块钱 <hjh22343@ly.com>"
+    }
+  }
+}
