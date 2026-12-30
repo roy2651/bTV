@@ -1,0 +1,29 @@
+app/src/test/java/tv/bbll/revive/ui/player/LiveQualityMenuTest.kt
+  s_77b7cd2084b2f6::t_6bbf562548f999 1-16
+app/src/main/java/tv/bbll/revive/ui/player/VideoPlayerFragment.kt
+  s_77b7cd2084b2f6::t_a7706edeff2e2d 96-97,432-433,950-954,1115-1120,1130,1136,1146-1151
+app/src/main/java/tv/bbll/revive/network/BiliExtApi.kt
+  s_77b7cd2084b2f6::t_325764b042cb82 266,274
+app/src/main/java/tv/bbll/revive/network/LivePlayback.kt
+  s_77b7cd2084b2f6::t_325764b042cb82 19-20,24,47,70-71,78-84,89-98,101
+app/src/main/java/tv/bbll/revive/ui/player/PlayerSettingsMenuController.kt
+  s_77b7cd2084b2f6::t_a7706edeff2e2d 9-27,42,61-63,65
+app/src/test/java/tv/bbll/revive/network/LivePlaybackParserTest.kt
+  s_77b7cd2084b2f6::t_6bbf562548f999 34-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f166d18a39e51cddbc1eb60cc30f3dc953dd4bdc",
+  "prompts": {},
+  "sessions": {
+    "s_77b7cd2084b2f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1b9-4d86-7790-86ab-253cde5ce585",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "十块钱 <hjh22343@ly.com>"
+    }
+  }
+}
