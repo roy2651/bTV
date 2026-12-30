@@ -1,0 +1,228 @@
+app/src/main/res/drawable/icon_next.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/java/tv/bbll/revive/ui/adapter/VideoGridAdapter.kt
+  s_77b7cd2084b2f6::t_0305bf532872c5 17-26,108-109
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 90,114-119,123,151-157,164-170
+  s_77b7cd2084b2f6::t_31c0b33759a640 120-122
+.github/workflows/android.yml
+  s_77b7cd2084b2f6::t_dafbb045b7ee30 1-94
+app/src/main/res/layout/cell_setting.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 2
+app/src/main/java/tv/bbll/revive/ui/dialog/TvDialogs.kt
+  s_77b7cd2084b2f6::t_c048af4350807c 36-37
+  s_77b7cd2084b2f6::t_31c0b33759a640 122,132,136,324,328
+app/src/main/res/drawable/tv_panel.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-5
+app/src/main/res/drawable/icon_close.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/tv_page_status.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 5-7,12-13
+app/src/main/java/tv/bbll/revive/ui/view/GridPaging.kt
+  s_77b7cd2084b2f6::t_0305bf532872c5 19-40,109
+  s_77b7cd2084b2f6::t_31c0b33759a640 54,56
+app/src/main/res/drawable/icon_dm_enable.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/AndroidManifest.xml
+  s_77b7cd2084b2f6::t_1bf714357ad60e 46
+docs/brand/banner.svg
+  s_77b7cd2084b2f6::t_1bf714357ad60e 1-13
+app/src/main/res/drawable/btv_start.xml
+  s_77b7cd2084b2f6::t_1bf714357ad60e 1-5
+app/src/main/res/drawable/tab_dynamic.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/tab_recommend.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/java/tv/bbll/revive/cast/CastXmlTemplates.kt
+  s_77b7cd2084b2f6::t_c048af4350807c 23,27
+app/src/main/res/drawable/tv_pill.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-21
+app/src/main/java/tv/bbll/revive/ui/view/exoplayer/MyPlayerSettingView.kt
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 85
+app/src/main/res/layout/fragment_search_new.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 4
+app/src/main/res/values/styles.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 15,18,43,50,58,63
+  s_77b7cd2084b2f6::t_1bf714357ad60e 11,37-39,71
+app/src/main/res/drawable/button_common.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 7,13,18-19
+app/src/main/res/values/colors.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 3,5-8,12-21,24-29
+app/src/main/res/values/tv.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 14,21,26,37-38,45,48,83-85
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 63-71,73-74
+app/src/main/res/drawable/arrow_down.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/icon_fast_forward.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/color/tv_section_text.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-6
+app/src/main/res/drawable/dialog_background.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 5
+app/src/test/java/tv/bbll/revive/ui/adapter/CardCountTest.kt
+  s_77b7cd2084b2f6::t_0305bf532872c5 1-15
+app/src/main/res/drawable/icon_list.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/tv_qr.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-5
+app/src/main/res/layout/cell_player_setting.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 2
+app/src/main/res/drawable/icon_arrow_right.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/icon_search.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/color/tv_navigation_text.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 3-5
+app/src/main/res/drawable/icon_home.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/icon_video_danmaku.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+  s_77b7cd2084b2f6::t_1bf714357ad60e 1-5
+app/src/main/res/drawable/focus_background.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 4
+app/src/main/res/drawable/tab_round_background.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 5-6,12
+app/src/main/res/drawable/tv_badge.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-5
+app/src/main/res/drawable/icon_video_play_count.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/layout/fragment_category.xml
+  s_77b7cd2084b2f6::t_31c0b33759a640 5
+app/src/main/res/drawable/tv_section_focus.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 5-7
+app/src/main/res/drawable/icon_pause.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/tv_live_badge.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-5
+app/src/main/res/drawable/tv_night.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-5
+app/src/main/res/drawable/icon_previous.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/icon_subtitles.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/layout/my_exo_styled_player_view.xml
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 8
+app/src/main/res/layout/my_player_control_view.xml
+  s_77b7cd2084b2f6::t_31c0b33759a640 66-67
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 5-35,37,52,58-61,63,68-73,75-85,87-95,98-100
+docs/brand/btv.svg
+  s_77b7cd2084b2f6::t_1bf714357ad60e 1-9
+app/src/main/res/layout/fragment_live.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 8-9,11
+app/src/main/res/drawable/tab_me.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/default_progress_bar.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 14,23
+app/src/main/res/drawable/tv_account.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 1-9
+app/src/main/res/color/tv_card_title.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-6
+app/src/main/java/tv/bbll/revive/ui/fragment/SignInFragment.kt
+  s_77b7cd2084b2f6::t_31c0b33759a640 60-61
+app/src/main/java/tv/bbll/revive/ui/fragment/VideoFeedFragment.kt
+  s_77b7cd2084b2f6::t_0305bf532872c5 84
+app/build.gradle.kts
+  s_77b7cd2084b2f6::t_1bf714357ad60e 16-17
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 49-50
+app/src/main/java/tv/bbll/revive/ui/MainActivity.kt
+  s_77b7cd2084b2f6::t_07fd807349738d 90-91,252
+app/src/main/res/drawable/cell_background.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 2,5-7,10,12-13,16,18-19,22
+app/src/main/res/layout/fragment_home.xml
+  s_77b7cd2084b2f6::t_31c0b33759a640 5
+  s_77b7cd2084b2f6::t_0305bf532872c5 26
+  s_77b7cd2084b2f6::t_07fd807349738d 4,11,19,21
+app/src/main/java/tv/bbll/revive/ui/view/TabBarView.kt
+  s_77b7cd2084b2f6::t_07fd807349738d 84-85,89
+app/src/main/java/tv/bbll/revive/data/prefs/AppPreferences.kt
+  s_77b7cd2084b2f6::t_07fd807349738d 36
+app/src/main/res/drawable/player_icon_setting.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/icon_setting.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/java/tv/bbll/revive/ui/fragment/SettingsFragment.kt
+  s_77b7cd2084b2f6::t_c048af4350807c 43,111-115
+app/src/main/java/tv/bbll/revive/util/ThemePalette.kt
+  s_77b7cd2084b2f6::t_07fd807349738d 10,26-27,31,37-38,45-46,63-64,69-71,77,83-84
+app/src/main/res/layout/activity_main.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 4-7
+docs/release-notes.md
+  s_77b7cd2084b2f6::t_dafbb045b7ee30 1-10
+app/src/main/res/layout/view_tab_bar.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 8-9,12-20,61
+app/src/test/java/tv/bbll/revive/update/AppUpdaterTest.kt
+  s_77b7cd2084b2f6::t_c048af4350807c 8-18
+app/src/main/res/drawable/icon_user.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/layout/fragment_dynamic.xml
+  s_77b7cd2084b2f6::t_31c0b33759a640 4
+app/src/main/res/drawable/icon_more.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/java/tv/bbll/revive/ui/fragment/SettingsSectionBuilder.kt
+  s_77b7cd2084b2f6::t_c048af4350807c 42,73
+  s_77b7cd2084b2f6::t_07fd807349738d 97
+app/src/main/res/drawable/video_placeholder_bg.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 2-4
+app/src/main/res/values/strings.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 9,77
+app/src/main/java/tv/bbll/revive/ui/view/RefreshSpinnerOverlay.kt
+  s_77b7cd2084b2f6::t_31c0b33759a640 56,62-63
+app/src/main/java/tv/bbll/revive/ui/player/VideoPlayerFragment.kt
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 421,567,584,1150,1187
+app/src/main/res/drawable/focus_background_round.xml
+  s_77b7cd2084b2f6::t_31c0b33759a640 4-5
+app/src/main/java/tv/bbll/revive/ui/view/exoplayer/MyPlayerControlView.kt
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 70-73,144-151,277,381-405,422-428,433
+  s_77b7cd2084b2f6::t_31c0b33759a640 294-302
+app/src/main/res/drawable/tv_live_dot.xml
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 1-5
+app/src/main/res/drawable/tab_live.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/icon_rewind.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+  s_77b7cd2084b2f6::t_1bf714357ad60e 1-5
+app/src/main/res/drawable/progress_bar_horizontal.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 14,22
+app/src/main/java/tv/bbll/revive/update/AppUpdater.kt
+  s_77b7cd2084b2f6::t_c048af4350807c 4,7,12-14,17,27-28,30-32,34-35,38-42,44-47,49-52,56-62,66-67,69-72,75-86,90-93,96-99,101-102,105-116
+app/src/main/res/layout/cell_video.xml
+  s_77b7cd2084b2f6::t_31c0b33759a640 31-42,45-52,56-60,62-69,90,105-107,109
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 6-7,13-14,17-21,25,27-30,70-78,84-85,88-89,94-96,104
+  s_77b7cd2084b2f6::t_0305bf532872c5 43-44,53-55,61
+scripts/verify.sh
+  s_77b7cd2084b2f6::t_7b9d41acd4a8d8 34-36
+app/src/main/res/drawable/icon_dm_disable.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/icon_comment.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/color/tv_pill_text.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-6
+app/src/main/res/drawable/icon_play.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 2-8
+app/src/main/res/drawable/tv_cover_ring.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 1-11
+app/src/main/res/layout/fragment_sign_in.xml
+  s_77b7cd2084b2f6::t_07fd807349738d 7,12
+  s_77b7cd2084b2f6::t_31c0b33759a640 5
+app/src/main/res/drawable/tv_search_box.xml
+  s_77b7cd2084b2f6::t_d2506ef50ce2f5 1-11
+app/src/main/res/layout/view_about.xml
+  s_77b7cd2084b2f6::t_1bf714357ad60e 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6cfb438a3a619d8d209bedb4e6cbc646dd571719",
+  "prompts": {},
+  "sessions": {
+    "s_77b7cd2084b2f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1b9-4d86-7790-86ab-253cde5ce585",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "十块钱 <hjh22343@ly.com>"
+    }
+  }
+}
