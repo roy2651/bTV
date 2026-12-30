@@ -1,0 +1,32 @@
+app/src/main/res/layout/cell_video.xml
+  s_77b7cd2084b2f6::t_ee7b4cf5d7e745 96
+  s_77b7cd2084b2f6::t_2c9052d26d493f 31,33,35,46-88
+README.md
+  s_77b7cd2084b2f6::t_d0b0b560972946 1-28,30,34-37,55,59,61,66,68,70,72,74,76,78,81-82,85-87
+app/src/main/res/drawable/focus_background_round.xml
+  s_77b7cd2084b2f6::t_2c9052d26d493f 4
+app/src/main/res/values/tv.xml
+  s_77b7cd2084b2f6::t_2c9052d26d493f 53-58,60
+app/src/main/res/drawable/icon_video_danmaku.xml
+  s_77b7cd2084b2f6::t_2c9052d26d493f 8
+docs/CHANGES-bTV.md
+  s_77b7cd2084b2f6::t_d0b0b560972946 1-11,15,23,32
+app/src/main/res/drawable/icon_video_play_count.xml
+  s_77b7cd2084b2f6::t_2c9052d26d493f 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2acbadeee8ff0f72012efd4a844f4eb6bb3f1c12",
+  "prompts": {},
+  "sessions": {
+    "s_77b7cd2084b2f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1b9-4d86-7790-86ab-253cde5ce585",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "十块钱 <hjh22343@ly.com>"
+    }
+  }
+}
