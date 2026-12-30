@@ -263,7 +263,7 @@ class BiliExtApi(private val networkManager: NetworkManager) {
         )
     }
 
-    internal suspend fun resolveLive(roomId: Long, quality: Int): LivePlayback {
+    internal suspend fun resolveLive(roomId: Long, quality: Int, explicitQuality: Boolean = false): LivePlayback {
         val host = "https://api.live.bilibili.com"
         val playback = executeGet(
             url = "$host/xlive/web-room/v2/index/getRoomPlayInfo?room_id=$roomId" +
@@ -271,7 +271,7 @@ class BiliExtApi(private val networkManager: NetworkManager) {
             referer = "https://live.bilibili.com/$roomId",
             onHttpError = { LivePlayback(roomId, message = "获取直播地址失败（HTTP $it）", canTryLegacy = it == 404) },
             onException = { LivePlayback(roomId, message = "直播连接失败，请检查网络") },
-            onSuccess = { LivePlaybackParser.parse(it, roomId) }
+            onSuccess = { LivePlaybackParser.parse(it, roomId, quality.takeIf { explicitQuality }) }
         )
         if (!playback.canTryLegacy) return playback
         val room = playback.roomId

@@ -93,6 +93,8 @@ class VideoPlayerFragment : Fragment() {
     private var isLive: Boolean = false
     private var liveRoomId: Long = 0L
     private var liveQuality: Int = 10000
+    private var availableLiveQualities: Set<Int> = emptySet()
+    private var explicitLiveQuality = false
     private var liveRequest: Job? = null
     private var liveSources: List<LiveSource> = emptyList()
     private var liveIndex = 0
@@ -427,10 +429,8 @@ class VideoPlayerFragment : Fragment() {
                     reloadCurrentStreamPreservingPosition()
                 }
                 override fun getLiveQuality(): Int = liveQuality
-                override fun onLiveQualitySelected(qn: Int) {
-                    liveQuality = qn
-                    if (liveRoomId > 0L) loadLiveStream(liveRoomId)
-                }
+                override fun getAvailableLiveQualities() = availableLiveQualities
+                override fun onLiveQualitySelected(qn: Int) = selectLiveQuality(qn)
                 override fun getSelectedSpeed(): Float = selectedSpeed
                 override fun onSpeedSelected(speed: Float) {
                     applyPlaybackSpeed(speed, refreshDanmakuConfig = false)
@@ -947,12 +947,11 @@ class VideoPlayerFragment : Fragment() {
     }
 
     fun castSetQuality(qn: Int) {
-        if (qn <= 0 || qn == selectedQuality) return
-        selectedQuality = qn
-        if (isLive && liveRoomId > 0L) {
-            liveQuality = qn
-            loadLiveStream(liveRoomId)
-        } else {
+        if (qn <= 0) return
+        if (isLive) {
+            if (qn != liveQuality || liveFailed) selectLiveQuality(qn)
+        } else if (qn != selectedQuality) {
+            selectedQuality = qn
             reloadCurrentStreamPreservingPosition()
         }
     }
@@ -1113,6 +1112,12 @@ class VideoPlayerFragment : Fragment() {
         danmakuController?.loadVodDanmaku(cid, currentAid, initialDurationMs)
     }
 
+    private fun selectLiveQuality(qn: Int) {
+        explicitLiveQuality = true
+        liveQuality = qn
+        if (liveRoomId > 0L) loadLiveStream(liveRoomId)
+    }
+
     private fun loadLiveStream(roomId: Long) {
         liveRequest?.cancel()
         danmakuController?.disconnectLiveDanmaku()
@@ -1122,12 +1127,13 @@ class VideoPlayerFragment : Fragment() {
         exoPlayer?.stop()
         playerView.hideError()
         liveRequest = viewLifecycleOwner.lifecycleScope.launch {
-            val playback = extApi.resolveLive(roomId, liveQuality)
+            val playback = extApi.resolveLive(roomId, liveQuality, explicitLiveQuality)
             if (playback.sources.isEmpty()) {
                 showLiveFailure(playback.message)
                 return@launch
             }
             liveRoomId = playback.roomId
+            availableLiveQualities = playback.availableQualities
             liveSources = playback.sources
             playLiveLine()
             if (!backgrounded && !liveFailed) danmakuController?.connectLiveDanmaku(liveRoomId)
@@ -1137,7 +1143,12 @@ class VideoPlayerFragment : Fragment() {
     private fun playLiveLine() {
         val line = liveSources.getOrNull(liveIndex) ?: return
         val player = exoPlayer ?: return
-        if (line.quality > 0) liveQuality = line.quality
+        if (line.quality > 0 && line.quality != liveQuality) {
+            liveQuality = line.quality
+            if (explicitLiveQuality) {
+                Toast.makeText(requireContext(), "所选画质暂不可用，已切换到${LiveQualityMenu.label(liveQuality)}", Toast.LENGTH_SHORT).show()
+            }
+        }
         playerView.hideError()
         player.setMediaSource(PlayerMediaSourceBuilder.buildLiveSource(line, networkManager.currentUA, liveRoomId))
         player.prepare()

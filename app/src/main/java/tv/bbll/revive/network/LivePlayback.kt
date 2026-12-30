@@ -16,11 +16,12 @@ internal class LivePlayback(
     val roomId: Long,
     val sources: List<LiveSource> = emptyList(),
     val message: String = "",
-    val canTryLegacy: Boolean = false
+    val canTryLegacy: Boolean = false,
+    val availableQualities: Set<Int> = emptySet()
 )
 
 internal object LivePlaybackParser {
-    fun parse(body: String, requestedRoom: Long): LivePlayback {
+    fun parse(body: String, requestedRoom: Long, preferredQuality: Int? = null): LivePlayback {
         val root = JsonParser.parseString(body).asJsonObject
         val code = root.optInt("code", -1)
         if (code != 0) {
@@ -43,6 +44,7 @@ internal object LivePlaybackParser {
             2 -> return LivePlayback(room, message = "当前为轮播，主播暂未开播")
         }
         val ranked = mutableListOf<Pair<Int, LiveSource>>()
+        val advertised = mutableSetOf<Int>()
         val streams = data.optObj("playurl_info")?.optObj("playurl")?.optArr("stream")
         streams?.forEach { stream ->
             if (!stream.isJsonObject) return@forEach
@@ -65,21 +67,38 @@ internal object LivePlaybackParser {
                     }
                     val path = codec.optStr("base_url")
                     if (!path.startsWith("/") || path.startsWith("//")) return@codec
+                    val before = ranked.size
+                    val quality = codec.optInt("current_qn")
                     codec.optArr("url_info")?.forEachIndexed line@{ index, endpoint ->
                         if (!endpoint.isJsonObject) return@line
                         val info = endpoint.asJsonObject
                         val url = info.optStr("host").trimEnd('/') + path + info.optStr("extra")
                         if (url.toHttpUrlOrNull()?.isHttps != true) return@line
                         // Prefer a different container before repeating a failed one on another CDN.
-                        ranked += (penalty + order + index * 3) to LiveSource(url, order != 1, codec.optInt("current_qn"))
+                        ranked += (penalty + order + index * 3) to LiveSource(url, order != 1, quality)
+                    }
+                    // The global quality dictionary also lists tiers this room does not offer.
+                    if (ranked.size > before) {
+                        codec.optArr("accept_qn")?.forEach { qn ->
+                            if (qn.isJsonPrimitive) qn.asString.toIntOrNull()?.takeIf { it > 0 }?.let(advertised::add)
+                        }
                     }
                 }
             }
         }
-        val sources = ranked.sortedBy { it.first }.map { it.second }.distinctBy { it.url }.take(6)
+        val ordered = ranked.sortedBy { it.first }.map { it.second }.distinctBy { it.url }
+        if (advertised.isNotEmpty()) {
+            ordered.map { it.quality }.filterTo(advertised) { it > 0 }
+        }
+        // Some rooms provide a selected tier only over HEVC. Keep the best fallback
+        // even when the requested tier has enough CDNs to fill the retry budget.
+        val sources = if (preferredQuality == null) ordered.take(6) else {
+            val (matches, fallback) = ordered.partition { it.quality == preferredQuality }
+            (matches.take(if (fallback.isEmpty()) 6 else 5) + fallback).take(6)
+        }
         return if (sources.isEmpty()) {
             LivePlayback(room, message = "当前没有可播放的直播线路", canTryLegacy = true)
-        } else LivePlayback(room, sources)
+        } else LivePlayback(room, sources, availableQualities = advertised)
     }
 
     fun parseLegacy(body: String, room: Long): LivePlayback {

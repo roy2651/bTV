@@ -6,6 +6,25 @@ import tv.bbll.revive.ui.view.exoplayer.MyPlayerSettingView
 import java.util.Locale
 import kotlin.math.abs
 
+internal object LiveQualityMenu {
+    private val defaults = setOf(10000, 400, 250, 150)
+
+    fun options(available: Set<Int>, current: Int): List<Int> =
+        (available.ifEmpty { defaults } + current).filter { it > 0 }.sortedDescending()
+
+    fun label(qn: Int) = when (qn) {
+        30000 -> "杜比"
+        20000 -> "4K"
+        15000 -> "2K"
+        10000 -> "原画"
+        400 -> "蓝光"
+        250 -> "超清"
+        150 -> "高清"
+        80 -> "流畅"
+        else -> "画质 $qn"
+    }
+}
+
 /**
  * Self-contained controller building and dispatching all in-player multi-level settings menus
  * (live quality, VOD quality, playback speed, subtitles, codec, audio track, aspect ratio,
@@ -20,6 +39,7 @@ class PlayerSettingsMenuController(
         fun getSelectedQuality(): Int
         fun onQualitySelected(qn: Int)
         fun getLiveQuality(): Int
+        fun getAvailableLiveQualities(): Set<Int>
         fun onLiveQualitySelected(qn: Int)
         fun getSelectedSpeed(): Float
         fun onSpeedSelected(speed: Float)
@@ -38,11 +58,11 @@ class PlayerSettingsMenuController(
 
     fun openLiveQualityMenu() {
         val current = callbacks.getLiveQuality()
-        val qualities = listOf(10000 to "原画", 400 to "蓝光", 250 to "超清", 150 to "高清")
-        val curIdx = qualities.indexOfFirst { it.first == current }.coerceAtLeast(0)
-        val opts = qualities.map { (qn, label) ->
+        val qualities = LiveQualityMenu.options(callbacks.getAvailableLiveQualities(), current)
+        val curIdx = qualities.indexOf(current).coerceAtLeast(0)
+        val opts = qualities.map { qn ->
             MyPlayerSettingView.Option(
-                title = label,
+                title = LiveQualityMenu.label(qn),
                 isChecked = (qn == current)
             ) {
                 settingView.hide()

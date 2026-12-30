@@ -31,6 +31,29 @@ class LivePlaybackParserTest {
         assertTrue(result.sources.last().url.contains("hevc"))
     }
 
+    @Test fun explicitQualityCanPreferHevcWhileKeepingAvcFallback() {
+        fun stream(codec: String, qn: Int) = format("ts", codec).replace(
+            """"current_qn":250""", """"current_qn":$qn,"accept_qn":[10000,$qn,null,"bad"]"""
+        )
+        val body = """{"code":0,"data":{"playurl_info":{"playurl":{
+          "g_qn_desc":[{"qn":150,"desc":"高清"}],
+          "stream":[{"format":[${stream("avc",250)},${stream("hevc",400)}]}]}}}}"""
+        val auto = LivePlaybackParser.parse(body, 8)
+        assertEquals(setOf(10000, 400, 250), auto.availableQualities)
+        assertEquals(250, auto.sources.first().quality)
+        val manual = LivePlaybackParser.parse(body, 8, preferredQuality = 400)
+        assertEquals(listOf(400, 400, 250, 250), manual.sources.map { it.quality })
+        assertEquals(250, LivePlaybackParser.parse(body, 8, preferredQuality = 150).sources.first().quality)
+    }
+
+    @Test fun unsupportedOrInsecureStreamsDoNotAdvertiseTiers() {
+        val invalid = format("flv", "hevc").replace("250,", "400, \"accept_qn\":[400],")
+        val insecure = format("ts", "avc").replace("https:", "http:").replace("250,", "150, \"accept_qn\":[150],")
+        val valid = format("ts", "avc").replace("250,", "250, \"accept_qn\":[250,80],")
+        val result = parse(""""playurl_info":{"playurl":{"stream":[{"format":[$invalid,$insecure,$valid]}]}}""")
+        assertEquals(setOf(250, 80), result.availableQualities)
+    }
+
     @Test fun offlineRestrictedAndReplayRoomsAreTerminal() {
         for (fields in listOf("\"live_status\":0", "\"live_status\":2", "\"encrypted\":true",
                 "\"is_hidden\":true", "\"is_locked\":true")) {
