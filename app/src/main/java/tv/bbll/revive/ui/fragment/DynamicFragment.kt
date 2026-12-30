@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -29,6 +28,7 @@ import tv.bbll.revive.ui.fragment.dynamic.DynamicFeedRequests
 import tv.bbll.revive.ui.fragment.dynamic.DynamicUpListAdapter
 import tv.bbll.revive.ui.fragment.dynamic.DynamicUpListLoader
 import tv.bbll.revive.ui.view.GridFocusRecyclerView
+import tv.bbll.revive.ui.view.GridPaging
 import tv.bbll.revive.ui.view.RefreshSpinnerOverlay
 import tv.bbll.revive.ui.view.Refreshable
 import tv.bbll.revive.util.UpLatestPubCache
@@ -48,7 +48,8 @@ class DynamicFragment : Fragment(), Refreshable {
     )
 
     private lateinit var leftRecycler: RecyclerView
-    private lateinit var rightRecycler: RecyclerView
+    private lateinit var rightRecycler: GridFocusRecyclerView
+    private lateinit var paging: GridPaging
     private lateinit var upAdapter: DynamicUpListAdapter
     private lateinit var videoAdapter: VideoGridAdapter
     private lateinit var upListLoader: DynamicUpListLoader
@@ -140,19 +141,7 @@ class DynamicFragment : Fragment(), Refreshable {
         }
         rightRecycler.adapter = videoAdapter
 
-        rightRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0) {
-                    val last = grid.findLastVisibleItemPosition()
-                    if (last >= videoAdapter.itemCount - 6) {
-                        loadVideos(append = true)
-                    }
-                }
-            }
-        })
-        (rightRecycler as? GridFocusRecyclerView)?.onRequestLoadMore = {
-            loadVideos(append = true)
-        }
+        paging = GridPaging(rightRecycler) { loadVideos(append = true) }
 
         pendingFocusFollowingList = arguments?.getBoolean(ARG_FOCUS_FOLLOWING_LIST, false) == true
         upAdapter.submitList(listOf(UpEntry(null, DynamicUpListLoader.ALL_UPLOADS_LABEL, null)), selectedUid)
@@ -222,18 +211,21 @@ class DynamicFragment : Fragment(), Refreshable {
     private fun loadVideos(append: Boolean) {
         if (!isAdded || view == null) return
         val request = feedRequests.start(selectedUid, append) ?: return
+        paging.loading(append)
         if (!request.append) RefreshSpinnerOverlay.show(view)
 
         fun finish(cards: List<MediaCardItem>, more: Boolean, offset: Long? = null) {
-            if (!isAdded || !feedRequests.complete(request, more, offset)) return
+            val hasNext = more && cards.isNotEmpty()
+            if (!isAdded || !feedRequests.complete(request, hasNext, offset)) return
             videoAdapter.submitList(cards, request.append)
+            paging.completed(hasNext)
             if (!request.append) RefreshSpinnerOverlay.hide(view)
         }
 
-        fun fail(message: String?) {
+        fun fail() {
             if (!isAdded || !feedRequests.fail(request)) return
             if (!request.append) RefreshSpinnerOverlay.hide(view)
-            Toast.makeText(requireContext(), message?.takeIf { it.isNotBlank() } ?: "加载动态失败", Toast.LENGTH_SHORT).show()
+            paging.failed { loadVideos(append) }
         }
 
         val uid = request.uid
@@ -241,29 +233,29 @@ class DynamicFragment : Fragment(), Refreshable {
             networkManager.getAllDynamic(request.page, request.offset, object : NetResultCallback<BaseResponse<AllDynamicResponse>> {
                 override fun onResponse(response: BaseResponse<AllDynamicResponse>?) {
                     if (!feedRequests.isCurrent(request)) return
-                    val data = response?.data ?: return fail(response?.message)
+                    val data = response?.takeIf { it.code == 0 }?.data ?: return fail()
                     finish(data.items.orEmpty().map { MediaCardMapper.fromVideo(it) }, data.has_more, data.offset)
                 }
 
-                override fun onFailure(th: Throwable?) = fail(th?.message)
+                override fun onFailure(th: Throwable?) = fail()
             })
         } else {
             val uidLong = uid.toLongOrNull() ?: 0L
             viewLifecycleOwner.lifecycleScope.launch {
-                val res = if (uidLong > 0L) biliExtApi.fetchUserVideos(uidLong, request.page, 30) else null
+                val res = if (uidLong > 0L) biliExtApi.fetchUserVideos(uidLong, request.page, UP_PAGE_SIZE) else null
                 if (!isAdded || !feedRequests.isCurrent(request)) return@launch
                 if (res != null && res.ok) {
                     finish(res.entries.map { MediaCardMapper.fromUserVideo(it) }, res.hasMore)
                     return@launch
                 }
-                networkManager.getUserDynamic(uid, request.page, 20, object : NetResultCallback<BaseResponse<UserDynamicResponse>> {
+                networkManager.getUserDynamic(uid, request.page, UP_PAGE_SIZE, object : NetResultCallback<BaseResponse<UserDynamicResponse>> {
                     override fun onResponse(response: BaseResponse<UserDynamicResponse>?) {
                         if (!feedRequests.isCurrent(request)) return
-                        val data = response?.data ?: return fail(response?.message)
+                        val data = response?.takeIf { it.code == 0 }?.data ?: return fail()
                         finish(data.archives.orEmpty().map { MediaCardMapper.fromVideo(it) }, data.has_more)
                     }
 
-                    override fun onFailure(th: Throwable?) = fail(th?.message)
+                    override fun onFailure(th: Throwable?) = fail()
                 })
             }
         }
@@ -280,6 +272,8 @@ class DynamicFragment : Fragment(), Refreshable {
     }
 
     companion object {
+        // Keep page boundaries identical if a later request falls back to the archive API.
+        private const val UP_PAGE_SIZE = 30
         private const val ARG_FOCUS_FOLLOWING_LIST = "focus_following_list"
 
         fun newInstance(focusFollowingList: Boolean = false): DynamicFragment =

@@ -65,6 +65,8 @@ class MyPlayerControlView @JvmOverloads constructor(
     val buttonSubtitle: AppCompatImageView
     val buttonRelated: AppCompatImageView
     val buttonRepeat: AppCompatImageView
+    val buttonLiveEdge: TextView
+    val buttonLiveReload: TextView
     val buttonLiveSettings: AppCompatImageView
     val buttonClose: AppCompatImageView
     val loadingProgressBar: ProgressBar
@@ -80,6 +82,7 @@ class MyPlayerControlView @JvmOverloads constructor(
 
     var onVisibilityChange: ((Boolean) -> Unit)? = null
     var onSeekRequested: ((Long) -> Unit)? = null
+    var onRetryLive: (() -> Boolean)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val formatBuilder = StringBuilder()
@@ -131,6 +134,8 @@ class MyPlayerControlView @JvmOverloads constructor(
         buttonSubtitle = findViewById(R.id.button_subtitle)
         buttonRelated = findViewById(R.id.button_related)
         buttonRepeat = findViewById(R.id.button_repeat)
+        buttonLiveEdge = findViewById(R.id.button_live_edge)
+        buttonLiveReload = findViewById(R.id.button_live_reload)
         buttonLiveSettings = findViewById(R.id.button_live_settings)
         buttonClose = findViewById(R.id.button_close)
         loadingProgressBar = findViewById(R.id.loading_progress_bar)
@@ -146,9 +151,7 @@ class MyPlayerControlView @JvmOverloads constructor(
         timeBar.setKeyTimeIncrement(5_000L)
 
         buttonPlay.setOnClickListener {
-            val p = player ?: return@setOnClickListener
-            if (p.isPlaying) p.pause() else p.play()
-            updatePlayPauseButton()
+            togglePlayPause()
             resetAutoHide()
         }
         buttonRewind.setOnClickListener {
@@ -275,7 +278,7 @@ class MyPlayerControlView @JvmOverloads constructor(
             buttonRelated, buttonRepeat
         ).forEach { it.visibility = View.GONE }
 
-        val liveButtons = listOf(buttonPlay, buttonDmSwitch, buttonUpInfo, buttonLiveSettings, buttonClose)
+        val liveButtons = listOf(buttonPlay, buttonLiveEdge, buttonLiveReload, buttonUpInfo, buttonDmSwitch, buttonLiveSettings, buttonClose)
         liveButtons.forEach { it.visibility = View.VISIBLE }
         liveButtons.forEachIndexed { idx, btn ->
             btn.nextFocusLeftId = if (idx > 0) liveButtons[idx - 1].id else btn.id
@@ -363,9 +366,19 @@ class MyPlayerControlView @JvmOverloads constructor(
         textSpeedBadge.setTextColor(color)
     }
 
+    // A live stream can be reconnecting or buffering while playback is still requested.
+    private fun shouldPause(p: Player) = if (isLiveMode) p.playWhenReady else p.isPlaying
+
+    fun togglePlayPause() {
+        val p = player ?: return
+        if (isLiveMode && onRetryLive?.invoke() == true) return
+        if (shouldPause(p)) p.pause() else p.play()
+        updatePlayPauseButton()
+    }
+
     fun updatePlayPauseButton() {
-        val playing = player?.isPlaying == true
-        buttonPlay.setImageResource(if (playing) R.drawable.icon_pause else R.drawable.icon_play)
+        val pause = player?.let(::shouldPause) == true
+        buttonPlay.setImageResource(if (pause) R.drawable.icon_pause else R.drawable.icon_play)
     }
 
     fun updateProgress() {

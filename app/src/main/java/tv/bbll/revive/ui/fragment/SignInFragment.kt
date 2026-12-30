@@ -75,7 +75,7 @@ class SignInFragment : Fragment() {
     }
 
     private fun loadQrCode() {
-        if (requestPending) return
+        if (requestPending || !isAdded || view == null) return
         requestPending = true
         progressBar.visibility = View.VISIBLE
         statusText.text = "正在获取登录二维码..."
@@ -184,10 +184,13 @@ class SignInFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
+        // A key-up can reach the outgoing view during the tab fade.
+        checkButton.setOnClickListener(null)
+        view?.findViewById<View>(R.id.button_other_way_login)?.setOnClickListener(null)
         login = null
         qrcodeKey = ""
         requestPending = false
         handler.removeCallbacksAndMessages(null)
+        super.onDestroyView()
     }
 }

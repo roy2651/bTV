@@ -99,6 +99,7 @@ class VideoPlayerFragment : Fragment() {
     private var liveSources: List<LiveSource> = emptyList()
     private var liveIndex = 0
     private var liveFailed = false
+    private var recoveringLiveWindow = false
     @Volatile private var preferSoftwareVideo = false
     private var backgrounded = false
     private var resumeOnStart = false
@@ -274,9 +275,7 @@ class VideoPlayerFragment : Fragment() {
             commentsControllerProvider = { commentsController },
             skipClipControllerProvider = { skipClipController },
             onRetryFailedPlayback = ::retryFailedPlayback,
-            onTogglePlayPause = {
-                exoPlayer?.let { p -> if (p.isPlaying) p.pause() else p.play() }
-            },
+            onTogglePlayPause = playerView.controller::togglePlayPause,
             onOpenSettingsMenu = {
                 if (isLive) settingsMenuController?.openLiveQualityMenu() else settingsMenuController?.openMainMenu()
             },
@@ -336,6 +335,12 @@ class VideoPlayerFragment : Fragment() {
                     error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                     error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+                if (isLive && !recoveringLiveWindow && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    recoveringLiveWindow = true
+                    player.seekToDefaultPosition()
+                    player.prepare()
+                    return
+                }
                 if (decodeError && !preferSoftwareVideo) {
                     // Retry only once. Media3 retains the position and rebuilds the codec on prepare.
                     preferSoftwareVideo = true
@@ -361,6 +366,10 @@ class VideoPlayerFragment : Fragment() {
                     else "播放失败：${error.errorCodeName}")
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (isLive) playerView.controller.updatePlayPauseButton()
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playerView.keepScreenOn = isPlaying
                 if (isPlaying) {
@@ -377,6 +386,7 @@ class VideoPlayerFragment : Fragment() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 refreshCastStateSnapshot()
+                if (playbackState == Player.STATE_READY) recoveringLiveWindow = false
                 if (playbackState == Player.STATE_ENDED && isLive) {
                     showLiveFailure("直播已结束")
                 }
@@ -532,6 +542,7 @@ class VideoPlayerFragment : Fragment() {
 
     private fun initControls() {
         val ctrl = playerView.controller
+        if (isLive) ctrl.onRetryLive = ::retryFailedPlayback
         ctrl.onVisibilityChange = { visible ->
             highEnergyBarController?.setControllerVisible(visible && !isLive)
             if (!isLive && appPrefs.showBottomProgressBar) {
@@ -564,6 +575,24 @@ class VideoPlayerFragment : Fragment() {
         ctrl.buttonSettings.setOnClickListener {
             ctrl.hide()
             settingsMenuController?.openMainMenu()
+        }
+        ctrl.buttonLiveEdge.setOnClickListener {
+            ctrl.hide()
+            val player = exoPlayer ?: return@setOnClickListener
+            if (!liveFailed && player.playbackState == Player.STATE_READY &&
+                player.isCurrentMediaItemLive && player.isCurrentMediaItemSeekable &&
+                player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
+            ) {
+                player.seekToDefaultPosition()
+                player.play()
+            } else {
+                // FLV and expired live windows cannot seek to a manifest's live edge.
+                loadLiveStream(liveRoomId)
+            }
+        }
+        ctrl.buttonLiveReload.setOnClickListener {
+            ctrl.hide()
+            loadLiveStream(liveRoomId)
         }
         ctrl.buttonLiveSettings.setOnClickListener {
             ctrl.hide()
@@ -1124,7 +1153,11 @@ class VideoPlayerFragment : Fragment() {
         liveFailed = false
         liveSources = emptyList()
         liveIndex = 0
+        // A manual refresh starts playback. A subsequent pause while resolving the URL,
+        // or during an automatic CDN switch, must survive the next setMediaSource().
         exoPlayer?.stop()
+        if (backgrounded) resumeOnStart = true
+        exoPlayer?.playWhenReady = !backgrounded
         playerView.hideError()
         liveRequest = viewLifecycleOwner.lifecycleScope.launch {
             val playback = extApi.resolveLive(roomId, liveQuality, explicitLiveQuality)
@@ -1143,6 +1176,7 @@ class VideoPlayerFragment : Fragment() {
     private fun playLiveLine() {
         val line = liveSources.getOrNull(liveIndex) ?: return
         val player = exoPlayer ?: return
+        recoveringLiveWindow = false
         if (line.quality > 0 && line.quality != liveQuality) {
             liveQuality = line.quality
             if (explicitLiveQuality) {
@@ -1152,12 +1186,12 @@ class VideoPlayerFragment : Fragment() {
         playerView.hideError()
         player.setMediaSource(PlayerMediaSourceBuilder.buildLiveSource(line, networkManager.currentUA, liveRoomId))
         player.prepare()
-        if (backgrounded) resumeOnStart = true
-        player.playWhenReady = !backgrounded
     }
 
     private fun showLiveFailure(message: String) {
         liveFailed = true
+        resumeOnStart = false
+        exoPlayer?.pause()
         danmakuController?.disconnectLiveDanmaku()
         playerView.showError("$message，按确认键重试或返回选台")
     }

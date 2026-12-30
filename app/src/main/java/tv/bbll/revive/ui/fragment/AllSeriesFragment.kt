@@ -10,7 +10,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -20,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
+import org.koin.android.ext.android.inject
 import tv.bbll.revive.R
 import tv.bbll.revive.model.lane.LaneItemModel
 import tv.bbll.revive.model.series.AllSeriesFilterModel
@@ -29,10 +29,11 @@ import tv.bbll.revive.network.NetworkManager
 import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.network.response.GetAllSeriesWrapper
 import tv.bbll.revive.ui.dialog.TvDialogs
+import tv.bbll.revive.ui.view.GridFocusRecyclerView
+import tv.bbll.revive.ui.view.GridPaging
 import tv.bbll.revive.ui.view.RefreshSpinnerOverlay
 import tv.bbll.revive.util.ImageUrlUtils
 import tv.bbll.revive.util.ThemePalette
-import org.koin.android.ext.android.inject
 
 /**
  * Full-screen 6-column poster browser with right-side collapsible filter rail
@@ -43,7 +44,8 @@ class AllSeriesFragment : Fragment() {
     private val networkManager: NetworkManager by inject()
     private val pgcLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
 
-    private lateinit var recyclerView: RecyclerView
+    private lateinit var recyclerView: GridFocusRecyclerView
+    private lateinit var paging: GridPaging
     private lateinit var filterRecyclerView: RecyclerView
     private lateinit var filterPanel: FrameLayout
     private lateinit var titleText: AppCompatTextView
@@ -57,9 +59,7 @@ class AllSeriesFragment : Fragment() {
     private var seasonType: Int = SeriesTypeEnum.Anime.type
     private var filterSlideOffset: Int = -215
     private var isFilterExpanded: Boolean = false
-    private var currentPage: Int = 1
-    private var hasMore: Boolean = true
-    private var isLoading: Boolean = false
+    private val pages = PageRequests()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -103,34 +103,13 @@ class AllSeriesFragment : Fragment() {
         val glm = GridLayoutManager(requireContext(), 6)
         recyclerView.layoutManager = glm
         recyclerView.setItemViewCacheSize(18)
-        (recyclerView as? tv.bbll.revive.ui.view.GridFocusRecyclerView)?.apply {
-            onRequestLoadMore = {
-                if (!isLoading && hasMore) {
-                    currentPage++
-                    loadSeries(reset = false)
-                }
-            }
-            onRightEdgeFocusSearch = {
-                filterRecyclerView.getChildAt(0) ?: filterRecyclerView
-            }
-        }
+        paging = GridPaging(recyclerView) { loadSeries(reset = false) }
+        recyclerView.onRightEdgeFocusSearch = { filterRecyclerView.getChildAt(0) ?: filterRecyclerView }
         gridAdapter = SeriesGridAdapter(
             onItemClick = { item -> openSeriesItem(item) },
             onItemFocused = { setFilterExpanded(false) }
         )
         recyclerView.adapter = gridAdapter
-
-        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0 && !isLoading && hasMore) {
-                    val last = glm.findLastVisibleItemPosition()
-                    if (last >= gridAdapter.itemCount - 12) {
-                        currentPage++
-                        loadSeries(reset = false)
-                    }
-                }
-            }
-        })
 
         // Right-side collapsible filter rail
         filterSlideOffset = -resources.getDimensionPixelSize(R.dimen.px215)
@@ -161,6 +140,7 @@ class AllSeriesFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        pages.reset()
         super.onDestroyView()
         RefreshSpinnerOverlay.hide(view)
     }
@@ -190,8 +170,6 @@ class AllSeriesFragment : Fragment() {
             if (filter.currentSelect != which) {
                 filter.currentSelect = which
                 filterAdapter.notifyItemChanged(position)
-                currentPage = 1
-                hasMore = true
                 RefreshSpinnerOverlay.show(view)
                 loadSeries(reset = true)
             }
@@ -199,21 +177,29 @@ class AllSeriesFragment : Fragment() {
     }
 
     private fun loadSeries(reset: Boolean) {
-        isLoading = true
+        val request = pages.begin(append = !reset) ?: return
         if (reset) {
-            currentPage = 1
-            hasMore = true
+            pgcLauncher.cancelPending()
+            gridAdapter.replaceAll(emptyList())
+            viewInfo.visibility = View.GONE
+        }
+        paging.loading(!reset)
+        fun failed() {
+            if (!pages.fail(request) || view == null) return
+            RefreshSpinnerOverlay.hide(view)
+            viewInfo.visibility = View.GONE
+            paging.failed { loadSeries(reset) }
         }
         networkManager.getAllSeries(
-            currentPage,
+            request.page,
             seasonType,
             filterAdapter.allFilters(),
             object : NetResultCallback<BaseResponse<GetAllSeriesWrapper>> {
                 override fun onResponse(response: BaseResponse<GetAllSeriesWrapper>?) {
-                    isLoading = false
-                    if (!isAdded) return
+                    val list = response?.takeIf { it.code == 0 }?.data?.list ?: return failed()
+                    val more = list.size >= 24
+                    if (!pages.accept(request, more) || view == null) return
                     RefreshSpinnerOverlay.hide(view)
-                    val list = response?.data?.list.orEmpty()
                     if (list.isNotEmpty()) {
                         viewInfo.visibility = View.GONE
                         if (reset) {
@@ -227,32 +213,16 @@ class AllSeriesFragment : Fragment() {
                         } else {
                             gridAdapter.appendAll(list)
                         }
-                        if (list.size < 24) {
-                            hasMore = false
-                        }
                     } else if (reset) {
                         gridAdapter.replaceAll(emptyList())
                         viewInfo.visibility = View.VISIBLE
                         imageInfo.setImageResource(R.mipmap.empty)
                         textInfo.setText(R.string.empty_data)
-                        hasMore = false
-                    } else {
-                        hasMore = false
                     }
+                    paging.completed(more, empty = "")
                 }
 
-                override fun onFailure(th: Throwable?) {
-                    isLoading = false
-                    if (!isAdded) return
-                    RefreshSpinnerOverlay.hide(view)
-                    if (reset) {
-                        viewInfo.visibility = View.VISIBLE
-                        imageInfo.setImageResource(R.mipmap.net_error)
-                        textInfo.text = th?.message ?: getString(R.string.net_error)
-                    } else {
-                        Toast.makeText(requireContext(), "加载失败: ${th?.message ?: "网络异常"}", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                override fun onFailure(th: Throwable?) = failed()
             }
         )
     }

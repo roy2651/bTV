@@ -3,7 +3,6 @@
     <dimen name="px1">0.5dp</dimen>
     <dimen name="px10">5.0dp</dimen>
     <dimen name="px100">50.0dp</dimen>
-    <dimen name="px105">52.5dp</dimen>
     <dimen name="px110">55.0dp</dimen>
     <dimen name="px12">6.0dp</dimen>
     <dimen name="px120">60.0dp</dimen>

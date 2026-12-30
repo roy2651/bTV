@@ -9,8 +9,8 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import tv.bbll.revive.AppState
 import tv.bbll.revive.R
 import tv.bbll.revive.model.series.FollowSeriesResult
@@ -25,7 +25,9 @@ import tv.bbll.revive.ui.adapter.MediaCardItem
 import tv.bbll.revive.ui.adapter.MediaCardMapper
 import tv.bbll.revive.ui.adapter.VideoGridAdapter
 import tv.bbll.revive.ui.dialog.TvDialogs
-import org.koin.android.ext.android.inject
+import tv.bbll.revive.ui.view.GridFocusRecyclerView
+import tv.bbll.revive.ui.view.GridPaging
+import tv.bbll.revive.ui.view.RefreshSpinnerOverlay
 
 class VideoFeedFragment : Fragment() {
 
@@ -37,16 +39,14 @@ class VideoFeedFragment : Fragment() {
     private val pgcLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
     private val extApi: BiliExtApi by inject()
     private val appState: AppState by inject()
-    private lateinit var recyclerView: RecyclerView
+    private lateinit var recyclerView: GridFocusRecyclerView
+    private lateinit var paging: GridPaging
     private lateinit var adapter: VideoGridAdapter
 
     private var feedType: FeedType = FeedType.RECOMMEND
     private var zoneRid: Int = 0
-    private var page = 1
+    private val pages = PageRequests()
     private var historyViewAt = 0L
-    private var hasMore = true
-    private var loading = false
-    private var loadGeneration = 0
     private val seenHistoryKeys = HashSet<FeedEntryId>()
     private var removals = FeedRemovals()
     private var displayedMid = 0L
@@ -71,18 +71,18 @@ class VideoFeedFragment : Fragment() {
         feedType = FeedType.valueOf(arguments?.getString(ARG_TYPE) ?: FeedType.RECOMMEND.name)
         zoneRid = arguments?.getInt(ARG_RID, 0) ?: 0
         removals = FeedRemovals()
-        page = 1
-        hasMore = true
+        historyViewAt = 0L
+        seenHistoryKeys.clear()
 
         recyclerView = view.findViewById(R.id.recyclerView)
         val grid = GridLayoutManager(requireContext(), 4)
         recyclerView.layoutManager = grid
         recyclerView.setHasFixedSize(true)
         recyclerView.setItemViewCacheSize(16)
-        (recyclerView as? tv.bbll.revive.ui.view.GridFocusRecyclerView)?.onRequestLoadMore = {
-            if (!loading && hasMore && supportsPagination()) {
-                page++
-                loadData(append = true)
+        paging = GridPaging(recyclerView) { loadData(append = true) }
+        if (feedType == FeedType.RECOMMEND && parentFragment is HomeFragment) {
+            recyclerView.onTopEdgeEscape = {
+                parentFragment?.view?.findViewById<View>(R.id.change_batch)?.requestFocus()
             }
         }
 
@@ -100,46 +100,22 @@ class VideoFeedFragment : Fragment() {
         ) { item -> openMediaCard(item, pgcLauncher) }
         recyclerView.adapter = adapter
 
-        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0 && !loading && hasMore) {
-                    val last = grid.findLastVisibleItemPosition()
-                    if (last >= adapter.itemCount - 8 && supportsPagination()) {
-                        page++
-                        loadData(append = true)
-                    }
-                }
-            }
-        })
-
-        tv.bbll.revive.ui.view.RefreshSpinnerOverlay.show(view)
         loadData(append = false)
     }
 
     override fun onDestroyView() {
-        loadGeneration++
+        pages.reset()
         super.onDestroyView()
-        tv.bbll.revive.ui.view.RefreshSpinnerOverlay.hide(view)
+        RefreshSpinnerOverlay.hide(view)
     }
+
+    fun enter() = view != null && paging.enter()
 
     fun refresh() {
-        if (!isAdded) return
-        loadGeneration++
-        loading = false
-        page = 1
-        historyViewAt = 0L
-        hasMore = true
-        seenHistoryKeys.clear()
-        tv.bbll.revive.ui.view.RefreshSpinnerOverlay.show(view)
-        (recyclerView as? tv.bbll.revive.ui.view.GridFocusRecyclerView)?.lastAdapterPos = 0
+        if (view == null) return
+        recyclerView.lastAdapterPos = 0
         recyclerView.scrollToPosition(0)
         loadData(append = false)
-    }
-
-    private fun animateListIn(append: Boolean) {
-        if (!append && isAdded) {
-            tv.bbll.revive.ui.view.RefreshSpinnerOverlay.hide(view)
-        }
     }
 
     private fun supportsPagination(): Boolean =
@@ -149,69 +125,90 @@ class VideoFeedFragment : Fragment() {
             feedType == FeedType.FOLLOWING_BANGUMI || feedType == FeedType.FOLLOWING_CINEMA
 
     private fun loadData(append: Boolean) {
-        loading = true
-        if (!append) removals.onRefreshStarted()
-        val gen = loadGeneration
+        val recommendations = feedType == FeedType.RECOMMEND
+        val request = pages.begin(append, advanceOnRefresh = recommendations) ?: return
+        val page = request.page
+        paging.loading(append)
+        if (!append) {
+            removals.onRefreshStarted()
+            historyViewAt = 0L
+            seenHistoryKeys.clear()
+            RefreshSpinnerOverlay.show(view)
+        }
+        var hasMore = supportsPagination()
         val ownerMid = appState.userMid
         fun onLoaded(cards: List<MediaCardItem>, doAppend: Boolean) {
-            if (gen != loadGeneration) return
-            loading = false
-            if (!isAdded) return
+            val more = hasMore && (cards.isNotEmpty() || feedType == FeedType.HISTORY)
+            if (!pages.accept(request, more) || view == null) return
             if (!doAppend) displayedMid = ownerMid
             adapter.submitList(removals.visibleItems(cards), doAppend)
-            animateListIn(doAppend)
+            paging.completed(more)
+            if (!append) RefreshSpinnerOverlay.hide(view)
         }
-        fun onFailed(th: Throwable?) {
-            if (gen != loadGeneration) return
-            loading = false
-            showError(th)
+        fun onFailed() {
+            if (!pages.fail(request) || view == null) return
+            RefreshSpinnerOverlay.hide(view)
+            if (recommendations && !append && adapter.itemCount > 0) {
+                // Keep the previous batch usable, including Down to load the page that failed.
+                paging.completed(more = pages.canAppend)
+                Toast.makeText(requireContext(), R.string.home_next_batch_failed, Toast.LENGTH_SHORT).show()
+                return
+            }
+            paging.failed { loadData(append) }
         }
         when (feedType) {
             FeedType.RECOMMEND -> networkManager.getRecommendVideos(page, 20, object : NetResultCallback<BaseResponse<RecommendListDataModel<VideoModel>>> {
                 override fun onResponse(response: BaseResponse<RecommendListDataModel<VideoModel>>?) {
-                    val list = response?.data?.item.orEmpty()
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    val list = response.data.item.orEmpty()
                         .filter { v ->
                             !v.title.isNullOrBlank() &&
                                 (!v.bvid.isNullOrBlank() || v.aid > 0L || v.id > 0L) &&
                                 (!v.pic.isNullOrBlank() || !v.cover.isNullOrBlank())
                         }
                         .map { it.toCard() }
+                    if (!append && list.isEmpty() && adapter.itemCount > 0) return onFailed()
                     onLoaded(list, append)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
 
             FeedType.HOT -> networkManager.getHotVideos(page, 20, object : NetResultCallback<BaseResponse<ListDataModel<VideoModel>>> {
                 override fun onResponse(response: BaseResponse<ListDataModel<VideoModel>>?) {
-                    onLoaded(response?.data?.list.orEmpty().map { it.toCard() }, append)
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    hasMore = !response.data.no_more
+                    onLoaded(response.data.list.orEmpty().map { it.toCard() }, append)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
 
             FeedType.BANGUMI -> networkManager.getAllSeries(page, 1, emptyList(), object : NetResultCallback<BaseResponse<GetAllSeriesWrapper>> {
                 override fun onResponse(response: BaseResponse<GetAllSeriesWrapper>?) {
-                    onLoaded(response?.data?.list.orEmpty().map { MediaCardMapper.fromLaneItem(it) }, append)
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    onLoaded(response.data.list.orEmpty().map { MediaCardMapper.fromLaneItem(it) }, append)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
 
             FeedType.CINEMA -> networkManager.getAllSeries(page, 2, emptyList(), object : NetResultCallback<BaseResponse<GetAllSeriesWrapper>> {
                 override fun onResponse(response: BaseResponse<GetAllSeriesWrapper>?) {
-                    onLoaded(response?.data?.list.orEmpty().map { MediaCardMapper.fromLaneItem(it) }, append)
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    onLoaded(response.data.list.orEmpty().map { MediaCardMapper.fromLaneItem(it) }, append)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
 
             FeedType.RANKING -> networkManager.getRanking(zoneRid, object : NetResultCallback<BaseResponse<ListDataModel<VideoModel>>> {
                 override fun onResponse(response: BaseResponse<ListDataModel<VideoModel>>?) {
-                    onLoaded(response?.data?.list.orEmpty().map { it.toCard() }, false)
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    onLoaded(response.data.list.orEmpty().map { it.toCard() }, false)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
 
             FeedType.HISTORY -> {
@@ -219,10 +216,11 @@ class VideoFeedFragment : Fragment() {
                 if (!append) seenHistoryKeys.clear()
                 networkManager.getHistory(requestViewAt, 30, object : NetResultCallback<BaseResponse<HistoryListResponse>> {
                     override fun onResponse(response: BaseResponse<HistoryListResponse>?) {
-                        if (gen != loadGeneration) return
-                        val data = response?.data
-                        val rawList = data?.list.orEmpty()
-                        val nextViewAt = data?.cursor?.view_at ?: 0L
+                        if (response?.code != 0 || response.data == null) return onFailed()
+                        if (!pages.isCurrent(request)) return
+                        val data = response.data
+                        val rawList = data.list.orEmpty()
+                        val nextViewAt = data.cursor?.view_at ?: 0L
                         hasMore = rawList.isNotEmpty() && nextViewAt > 0L && (!append || nextViewAt < requestViewAt)
                         if (nextViewAt > 0L) {
                             historyViewAt = nextViewAt
@@ -232,25 +230,25 @@ class VideoFeedFragment : Fragment() {
                         onLoaded(cards, append)
                     }
 
-                    override fun onFailure(th: Throwable?) = onFailed(th)
+                    override fun onFailure(th: Throwable?) = onFailed()
                 })
             }
 
             FeedType.FAVORITE -> {
                 if (appState.userMid <= 0L) {
-                    loading = false
-                    return
+                    return onFailed()
                 }
                 fun loadFavoritePage(folderId: Long) {
                     networkManager.getFavoriteFolderDetail(folderId, page, 20, object : NetResultCallback<BaseResponse<FavoriteFolderDetailWrapper>> {
                         override fun onResponse(detailResp: BaseResponse<FavoriteFolderDetailWrapper>?) {
-                            if (gen != loadGeneration || appState.userMid != ownerMid) return
-                            val medias = detailResp?.data?.medias.orEmpty()
-                            hasMore = detailResp?.data?.has_more == true
+                            if (detailResp?.code != 0 || detailResp.data == null) return onFailed()
+                            if (!pages.isCurrent(request) || appState.userMid != ownerMid) return
+                            val medias = detailResp.data.medias.orEmpty()
+                            hasMore = detailResp.data.has_more == true
                             onLoaded(medias.map { MediaCardMapper.fromFavorite(it, folderId) }, append)
                         }
 
-                        override fun onFailure(th: Throwable?) = onFailed(th)
+                        override fun onFailure(th: Throwable?) = onFailed()
                     })
                 }
                 val cachedFolderId = appState.defaultFavoriteId
@@ -259,10 +257,11 @@ class VideoFeedFragment : Fragment() {
                 } else {
                     networkManager.getFavoriteFolders(ownerMid, object : NetResultCallback<BaseResponse<FavoriteFoldersWrapper>> {
                         override fun onResponse(response: BaseResponse<FavoriteFoldersWrapper>?) {
+                            if (response?.code != 0 || response.data == null) return onFailed()
                             if (appState.userMid != ownerMid) return
-                            if (gen != loadGeneration) return
-                            if (!isAdded) { loading = false; return }
-                            val firstFolder = response?.data?.list?.firstOrNull()
+                            if (!pages.isCurrent(request)) return
+                            if (!isAdded) return
+                            val firstFolder = response.data.list?.firstOrNull()
                             if (firstFolder == null) {
                                 hasMore = false
                                 onLoaded(emptyList(), false)
@@ -272,33 +271,38 @@ class VideoFeedFragment : Fragment() {
                             loadFavoritePage(firstFolder.id)
                         }
 
-                        override fun onFailure(th: Throwable?) = onFailed(th)
+                        override fun onFailure(th: Throwable?) = onFailed()
                     })
                 }
             }
 
             FeedType.FOLLOWING_BANGUMI -> networkManager.getMyFollowingSeries(1, page, 20, appState.userMid, object : NetResultCallback<BaseResponse<MyFollowingResponseWrapper>> {
                 override fun onResponse(response: BaseResponse<MyFollowingResponseWrapper>?) {
-                    onLoaded(response?.data?.list.orEmpty().map { MediaCardMapper.fromFollowingSeries(it) }, append)
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    hasMore = if (response.data.total > 0) page * 20 < response.data.total else response.data.list.orEmpty().size >= 20
+                    onLoaded(response.data.list.orEmpty().map { MediaCardMapper.fromFollowingSeries(it) }, append)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
 
             FeedType.FOLLOWING_CINEMA -> networkManager.getMyFollowingSeries(2, page, 20, appState.userMid, object : NetResultCallback<BaseResponse<MyFollowingResponseWrapper>> {
                 override fun onResponse(response: BaseResponse<MyFollowingResponseWrapper>?) {
-                    onLoaded(response?.data?.list.orEmpty().map { MediaCardMapper.fromFollowingSeries(it) }, append)
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    hasMore = if (response.data.total > 0) page * 20 < response.data.total else response.data.list.orEmpty().size >= 20
+                    onLoaded(response.data.list.orEmpty().map { MediaCardMapper.fromFollowingSeries(it) }, append)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
 
             FeedType.LATER_WATCH -> networkManager.getLaterWatch(object : NetResultCallback<BaseResponse<LaterWatchWrapper>> {
                 override fun onResponse(response: BaseResponse<LaterWatchWrapper>?) {
-                    onLoaded(response?.data?.list.orEmpty().map(MediaCardMapper::fromWatchLater), false)
+                    if (response?.code != 0 || response.data == null) return onFailed()
+                    onLoaded(response.data.list.orEmpty().map(MediaCardMapper::fromWatchLater), false)
                 }
 
-                override fun onFailure(th: Throwable?) = onFailed(th)
+                override fun onFailure(th: Throwable?) = onFailed()
             })
         }
     }
@@ -382,12 +386,6 @@ class VideoFeedFragment : Fragment() {
             }
             finish(result.ok, result.message)
         }
-    }
-
-    private fun showError(th: Throwable?) {
-        if (!isAdded) return
-        tv.bbll.revive.ui.view.RefreshSpinnerOverlay.hide(view)
-        Toast.makeText(requireContext(), "加载失败: ${th?.message ?: "网络异常"}", Toast.LENGTH_SHORT).show()
     }
 
     companion object {

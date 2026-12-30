@@ -27,6 +27,8 @@ class GridFocusRecyclerView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : RecyclerView(context, attrs, defStyleAttr) {
 
+    internal var paging: GridPaging? = null
+
     var onRequestLoadMore: (() -> Unit)? = null
     var onRequestLoadNewer: (() -> Unit)? = null
     var trapLeftEdge: Boolean = false
@@ -66,6 +68,10 @@ class GridFocusRecyclerView @JvmOverloads constructor(
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && paging != null && (adapter?.itemCount ?: 0) == 0) {
+                paging?.bottomTarget(0)?.requestFocus()
+                return true
+            }
             val grid = layoutManager as? GridLayoutManager
             if (grid != null) {
                 if (handleGridKeyDown(grid, event)) return true
@@ -211,7 +217,7 @@ class GridFocusRecyclerView @JvmOverloads constructor(
 
         return when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (currentPos >= count - span * 4) {
+                if (currentPos / span < (count - 1) / span && currentPos >= count - span * 4) {
                     onRequestLoadMore?.invoke()
                 }
                 if (event.repeatCount > 0) {
@@ -231,7 +237,9 @@ class GridFocusRecyclerView @JvmOverloads constructor(
                     playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN)
                     stepGridFocusToPosition(nextPos, movingDown = true)
                 } else {
-                    onRequestLoadMore?.invoke()
+                    val pages = paging
+                    if (pages != null) pages.bottomTarget(currentPos)?.requestFocus()
+                    else onRequestLoadMore?.invoke()
                     val vh = findViewHolderForAdapterPosition(currentPos)
                     if (vh != null && vh.itemView.bottom > height - paddingBottom) {
                         scrollBy(0, vh.itemView.bottom - (height - paddingBottom))
@@ -305,6 +313,14 @@ class GridFocusRecyclerView @JvmOverloads constructor(
             (trapTopEdge && direction == View.FOCUS_UP)
         if (focused != null && shouldTrap) {
             if (next == null || !isInsideSelf(next)) {
+                // Series lanes use platform navigation between a header and its horizontal cards.
+                // Only hand off to paging once Down has no remaining target inside the last lane.
+                if (direction == View.FOCUS_DOWN && paging != null && layoutManager !is GridLayoutManager) {
+                    val position = findContainingViewHolder(focused)?.bindingAdapterPosition
+                    if (position != null && position >= 0 && position == (adapter?.itemCount ?: 0) - 1) {
+                        return paging?.bottomTarget(position) ?: focused
+                    }
+                }
                 if (direction == View.FOCUS_RIGHT) {
                     val pos = findContainingViewHolder(focused)?.bindingAdapterPosition
                         ?.takeIf { it != NO_POSITION }
@@ -551,6 +567,11 @@ class GridFocusRecyclerView @JvmOverloads constructor(
     ) {
         postOnAnimation {
             if (!isAlive() || !shouldContinue()) return@postOnAnimation
+            // A pending row must not take focus back after Left/Back returned to the rail.
+            if (paging != null && !hasFocus()) {
+                onPendingScrollEnd?.invoke()
+                return@postOnAnimation
+            }
             val count = adapter?.itemCount ?: 0
             if (count <= 0) {
                 onPendingScrollEnd?.invoke()

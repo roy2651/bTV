@@ -18,12 +18,16 @@
 
 ## 遥控器
 
-- **首页**　左右选择推荐、热门、番剧或影视，确认打开。再次确认当前栏目可刷新。
+- **侧栏**　上下选择栏目，停留约 0.3 秒可预览。按右键直接进入内容，无需先按确定。普通网格的第一列按左键回到对应栏目。打开播放器或详情后，按返回键逐层退出。
+- **翻页**　在推荐、热门、搜索结果、直播等列表中持续按下，接近底部时自动加载下一页。加载失败时，移到最后一行再按下，选中提示后按确定重试。排行榜和稍后观看显示接口返回的整份列表。
+- **首页**　在推荐视频第一行按 ↑ 选中右上角「换一批」，按确定获取下一批。可连续按确定，按 ↓ 进入视频，按 ← 回到「推荐」标签。左右选择热门、番剧或影视后按确定打开。再次确认当前栏目也可刷新。
+- **焦点**　顶部的短下划线标记当前栏目，紫色高亮跟随遥控器焦点。
 - **搜索**　可用 T9、全键盘、系统输入法或热词，结果支持视频、番剧、影视、直播和用户分类。
 - **关注**　登录后查看关注的 UP 主与投稿动态。**我的** 可查看历史、收藏夹及稍后观看等内容。
 - **账号**　用手机哔哩哔哩 App 扫码并确认。已登录后选择账号头像 → 切换账号 → 添加新账号。再次进入该菜单即可切换。会话失效需重新扫码。家庭共用设备上的其他人也能切换到已保存账号。
 - **点播**　播放时按下方向键呼出控制栏，选择对话气泡看评论，选择“弹”切换弹幕。控制栏隐藏时左右键快进、快退。
-- **直播**　按确认键选择分区或直播卡片，也可从上方“输入房间号”通过方向键和数字面板直达直播间。支持直播弹幕。菜单键或播放器齿轮可选画质。直播失败时按提示重试，或返回选台。
+- **找直播**　登录后进入直播默认显示「我的关注」，只列出正在开播的 UP 主。连续查完 3 页都没有开播房间时，如果还有更多关注，按页面提示继续查找。未登录时默认显示「推荐」。在第一行按上键可切换分区，选中当前分区再按确定可刷新。也可以选「输入房间号」直接进入直播间。
+- **看直播**　按确定暂停或继续。暂停后继续播放可能有延迟，按下键呼出控制栏，选择「回到实时」追上当前进度。卡顿或线路异常时选「刷新直播」重新连接。用菜单键或齿轮切换画质。
 - **设置**　在通用设置里可将默认启动页面改成直播。投屏接收默认关闭。设备不支持当前流时可降低画质或切换编码。部分旧系统仅能播放硬件支持的内容。
 
 本机账号会话使用应用私有存储，已关闭系统备份并排除偏好设置迁移。请只在可信设备上登录。转让设备前移除所有账号并清空应用数据。请勿提交会话数据、日志或签名文件。
@@ -91,7 +95,8 @@ git ls-files --stage gradlew scripts/verify.sh
 | --- | --- |
 | 电视布局、导航、登录切换 | ui/MainActivity.kt、ui/MainAccountSessionController.kt、ui/fragment/SignInFragment.kt |
 | 首页、搜索、关注 | ui/fragment/HomeFragment.kt、SearchFragment.kt、DynamicFragment.kt |
-| 直播与房间号 | ui/fragment/LiveFragment.kt、ui/dialog/LiveRoomDialog.kt |
+| 遥控器与翻页 | ui/view/TabBarView.kt、ui/view/GridFocusRecyclerView.kt、ui/view/GridPaging.kt、ui/fragment/PageRequests.kt |
+| 直播、关注开播与房间号 | ui/fragment/LiveFragment.kt、network/FollowingLive.kt、ui/dialog/LiveRoomDialog.kt |
 | 直播取流及解析 | network/BiliExtApi.kt、network/LivePlayback.kt |
 | 播放、弹幕、评论 | ui/player/VideoPlayerFragment.kt、PlayerMediaSourceBuilder.kt、PlayerDanmakuController.kt、PlayerCommentsController.kt |
 

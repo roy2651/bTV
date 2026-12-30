@@ -2,9 +2,11 @@ package tv.bbll.revive.ui.fragment
 
 import android.os.Bundle
 import android.util.SparseArray
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentStatePagerAdapter
 import androidx.viewpager.widget.ViewPager
@@ -64,8 +66,23 @@ class HomeFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
         if (initialTab in tabs.indices) {
             viewPager.currentItem = initialTab
         }
+        val changeBatch = view.findViewById<View>(R.id.change_batch)
+        changeBatch.isVisible = viewPager.currentItem == 0
+        changeBatch.setOnClickListener {
+            if (viewPager.currentItem == 0) refreshCurrentPage()
+        }
+        changeBatch.setOnKeyListener { _, key, event ->
+            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            when (key) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> (registeredFragments.get(0) as? VideoFeedFragment)?.enter() == true
+                KeyEvent.KEYCODE_DPAD_LEFT -> (tabLayout.getChildAt(0) as? ViewGroup)?.getChildAt(0)?.requestFocus() == true
+                else -> false
+            }
+        }
         tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(tab: TabLayout.Tab?) {}
+            override fun onTabSelected(tab: TabLayout.Tab?) {
+                changeBatch.isVisible = tab?.position == 0
+            }
             override fun onTabUnselected(tab: TabLayout.Tab?) {}
             override fun onTabReselected(tab: TabLayout.Tab?) {
                 refreshCurrentPage()

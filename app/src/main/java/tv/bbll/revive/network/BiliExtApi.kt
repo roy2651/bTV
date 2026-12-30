@@ -2,11 +2,17 @@ package tv.bbll.revive.network
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
 
 /**
  * Coroutine-based OkHttp API facade unifying all secondary endpoints that previously used
@@ -261,6 +267,37 @@ class BiliExtApi(private val networkManager: NetworkManager) {
             onException = { emptyList() },
             onSuccess = { BiliExtParsers.parseSearchSuggestionsResponse(it) }
         )
+    }
+
+    internal suspend fun followingLive(page: Int): FollowingLivePage = suspendCancellableCoroutine { pending ->
+        val endpoint = "https://api.live.bilibili.com/xlive/web-ucenter/v1/xfetter/GetWebList"
+        val request = Request.Builder()
+            .url("$endpoint?page=$page&page_size=${FollowingLive.PAGE_SIZE}")
+            .header("Referer", "https://live.bilibili.com/")
+            .build()
+        // Bind the request to this account before dispatch and stop it when the view is destroyed.
+        val call = client.newCall(request)
+        pending.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                pending.resume(FollowingLivePage(error = "关注直播加载失败，请检查网络"))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = try {
+                    response.use {
+                        when {
+                            it.code == 401 -> FollowingLivePage(needsLogin = true)
+                            !it.isSuccessful -> FollowingLivePage(error = "关注直播加载失败（HTTP ${it.code}）")
+                            else -> FollowingLive.parse(it.body?.string().orEmpty(), page)
+                        }
+                    }
+                } catch (_: Exception) {
+                    FollowingLivePage(error = "关注直播数据暂不可用")
+                }
+                pending.resume(result)
+            }
+        })
     }
 
     internal suspend fun resolveLive(roomId: Long, quality: Int, explicitQuality: Boolean = false): LivePlayback {

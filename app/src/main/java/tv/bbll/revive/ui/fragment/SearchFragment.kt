@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
-import androidx.core.text.HtmlCompat
 import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -16,6 +15,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.text.HtmlCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -24,7 +24,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import tv.bbll.revive.R
+import tv.bbll.revive.data.prefs.AppPreferences
+import tv.bbll.revive.data.prefs.SearchHistoryStore
 import tv.bbll.revive.model.search.SearchType
 import tv.bbll.revive.network.BiliExtApi
 import tv.bbll.revive.network.LanSearchServer
@@ -36,10 +39,9 @@ import tv.bbll.revive.network.response.SearchResponseWrapper
 import tv.bbll.revive.ui.adapter.MediaCardMapper
 import tv.bbll.revive.ui.adapter.SearchPillAdapter
 import tv.bbll.revive.ui.adapter.VideoGridAdapter
+import tv.bbll.revive.ui.view.GridFocusRecyclerView
+import tv.bbll.revive.ui.view.GridPaging
 import tv.bbll.revive.ui.view.keyboard.KeyboardView
-import tv.bbll.revive.data.prefs.AppPreferences
-import tv.bbll.revive.data.prefs.SearchHistoryStore
-import org.koin.android.ext.android.inject
 
 class SearchFragment : Fragment() {
 
@@ -58,7 +60,8 @@ class SearchFragment : Fragment() {
     private lateinit var resultTabLayout: TabLayout
     private lateinit var orderButton: View
     private lateinit var orderText: TextView
-    private lateinit var resultRecyclerView: RecyclerView
+    private lateinit var resultRecyclerView: GridFocusRecyclerView
+    private lateinit var paging: GridPaging
     private lateinit var resultAdapter: VideoGridAdapter
     private lateinit var emptyResults: TextView
     private lateinit var centerAdapter: SearchPillAdapter
@@ -79,7 +82,7 @@ class SearchFragment : Fragment() {
         "dm" to "最多弹幕",
         "stow" to "最多收藏"
     )
-    private val pagination = SearchPagination()
+    private val pagination = PageRequests()
     private var pendingSuggestRunnable: Runnable? = null
 
     override fun onCreateView(
@@ -175,11 +178,10 @@ class SearchFragment : Fragment() {
 
         val dp = resources.displayMetrics.density
         val grid = GridLayoutManager(requireContext(), 4)
-        resultRecyclerView = tv.bbll.revive.ui.view.GridFocusRecyclerView(requireContext()).apply {
+        resultRecyclerView = GridFocusRecyclerView(requireContext()).apply {
             layoutManager = grid
             setHasFixedSize(true)
             setItemViewCacheSize(16)
-            onRequestLoadMore = { performSearch(currentKeyword, append = true) }
             layoutParams = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
                 0,
                 0
@@ -194,17 +196,8 @@ class SearchFragment : Fragment() {
         }
         resultAdapter = VideoGridAdapter { item -> openMediaCard(item, pgcLauncher) }
         resultRecyclerView.adapter = resultAdapter
-        resultRecyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0) {
-                    val last = grid.findLastVisibleItemPosition()
-                    if (last >= resultAdapter.itemCount - 8) {
-                        performSearch(currentKeyword, append = true)
-                    }
-                }
-            }
-        })
         resultContainer.addView(resultRecyclerView)
+        paging = GridPaging(resultRecyclerView) { performSearch(currentKeyword, append = true) }
         emptyResults = TextView(requireContext()).apply {
             visibility = View.GONE
             textSize = 18f
@@ -457,6 +450,7 @@ class SearchFragment : Fragment() {
     private fun performSearch(keyword: String, append: Boolean) {
         if (keyword.isEmpty()) return
         val request = pagination.begin(append) ?: return
+        paging.loading(append)
         if (!append) {
             pgcLauncher.cancelPending()
             currentKeyword = keyword
@@ -468,7 +462,9 @@ class SearchFragment : Fragment() {
         val requestType = currentSearchType
         fun fail(message: String) {
             if (!pagination.fail(request) || view == null) return
-            if (!append && resultContainer.visibility == View.VISIBLE) {
+            if (append) {
+                paging.failed { performSearch(currentKeyword, append = true) }
+            } else if (resultContainer.visibility == View.VISIBLE) {
                 emptyResults.text = "$message，按确认键重试"
                 emptyResults.visibility = View.VISIBLE
                 focusResultTab()
@@ -517,6 +513,7 @@ class SearchFragment : Fragment() {
                     } else if (items.isNotEmpty()) {
                         resultAdapter.submitList(items, true)
                     }
+                    paging.completed(hasMore && rawList.isNotEmpty(), empty = "")
                 }
 
                 override fun onFailure(th: Throwable?) {

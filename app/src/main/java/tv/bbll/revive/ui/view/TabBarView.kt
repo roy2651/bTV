@@ -20,6 +20,19 @@ class TabBarView @JvmOverloads constructor(
         SEARCH, HOME, CATEGORY, DYNAMIC, LIVE, ME, AVATAR, SETTING
     }
 
+    var onTabPreview: ((Tab) -> Unit)? = null
+    private val preview = Runnable {
+        if (hasWindowFocus() && isShown) focusedTab?.let { onTabPreview?.invoke(it) }
+    }
+    val focusedTab: Tab? get() = tabButtons.entries.firstOrNull { it.value.isFocused }?.key
+
+    fun cancelPreview() = removeCallbacks(preview)
+
+    override fun onDetachedFromWindow() {
+        cancelPreview()
+        super.onDetachedFromWindow()
+    }
+
     var onTabSelected: ((Tab) -> Unit)? = null
 
     private val imageAvatar: AppCompatImageView
@@ -40,7 +53,12 @@ class TabBarView @JvmOverloads constructor(
         )
 
         tabButtons.forEach { (tab, view) ->
+            view.setOnFocusChangeListener { _, focused ->
+                cancelPreview()
+                if (focused && tab != Tab.AVATAR) postDelayed(preview, 300L)
+            }
             view.setOnClickListener {
+                cancelPreview()
                 selectTab(tab)
                 onTabSelected?.invoke(tab)
             }

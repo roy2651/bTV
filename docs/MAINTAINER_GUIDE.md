@@ -13,6 +13,8 @@
 | Multi-account persistence (`"BBLL_ACCOUNTS"`) & switcher dialog | `data/account/AccountManager.kt`, `ui/dialog/AccountSwitchDialog.kt`, `ui/MainAccountSessionController.kt` |
 | Unified UP / self profile card (uploads, dynamics, collections, date filter, quick-jump, focus) & followers | `ui/dialog/UserProfileDialog.kt`, `ui/dialog/profile/` (`ProfileHeaderController`, `ProfileVideosTabController`, `ProfileDynamicsTabController`, `ProfileCollectionsTabController`, `VideoDateFilterDialog`, `ProfileQuickJumpRail`, `ProfileFocusCoordinator`, `ProfileDynamicAdapter`, `ProfileCollectionAdapter`, `FollowersAdapter`), `ui/dialog/FollowersDialog.kt` |
 | Dynamic feed & following UP rail (with live-room status and unfollow sync) | `ui/fragment/DynamicFragment.kt`, `ui/fragment/dynamic/` (`DynamicUpListLoader`, `DynamicUpListAdapter`) |
+| Live categories, followed broadcasters, live edge and stream refresh | `ui/fragment/LiveFragment.kt`, `network/FollowingLive.kt`, `network/BiliExtApi.kt`, `ui/player/VideoPlayerFragment.kt`, `ui/view/exoplayer/MyPlayerControlView.kt` |
+| D-pad navigation, page prefetch, retry and end-of-list feedback | `ui/MainActivity.kt`, `ui/view/TabBarView.kt`, `ui/view/GridFocusRecyclerView.kt`, `ui/view/GridPaging.kt`, `ui/fragment/PageRequests.kt` |
 | Legacy Retrofit/OkHttp (frozen—do not add new endpoints here), WBI signing, cookie snapshot/restore | `network/NetworkManager.java`, `network/ApiService.java` |
 | Coroutine Bilibili APIs & pure-JVM Gson parsers (all new HTTP endpoints go here) | `network/BiliExtApi.kt`, `network/BiliExtParsers.kt`, `network/GsonExt.kt` |
 | Zero-dependency `seg.so` Protobuf danmaku decoder | `network/DanmakuSegDecoder.kt` |

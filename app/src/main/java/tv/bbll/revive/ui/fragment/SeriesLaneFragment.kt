@@ -5,10 +5,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import org.koin.android.ext.android.inject
 import tv.bbll.revive.R
 import tv.bbll.revive.model.lane.LaneInfoModel
@@ -21,6 +19,8 @@ import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.network.response.GetLaneWrapper
 import tv.bbll.revive.network.response.GetTimeLineWrapper
 import tv.bbll.revive.ui.MainActivity
+import tv.bbll.revive.ui.view.GridFocusRecyclerView
+import tv.bbll.revive.ui.view.GridPaging
 import tv.bbll.revive.ui.view.RefreshSpinnerOverlay
 import java.util.regex.Pattern
 
@@ -37,13 +37,13 @@ class SeriesLaneFragment : Fragment() {
     private val networkManager: NetworkManager by inject()
     private val pgcLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
 
-    private lateinit var recyclerView: RecyclerView
+    private lateinit var recyclerView: GridFocusRecyclerView
+    private lateinit var paging: GridPaging
     private lateinit var laneAdapter: SeriesLaneAdapter
 
     private var seriesType: Int = 1 // 1=番剧, 2=影视
     private var nextCursor: Long = 0L
-    private var hasNext: Boolean = true
-    private var loading: Boolean = false
+    private var generation = 0
     private var timelineInserted: Boolean = false
     private var pendingTimelineDays: List<TimeLineADayModel>? = null
 
@@ -81,40 +81,28 @@ class SeriesLaneFragment : Fragment() {
         )
         recyclerView.adapter = laneAdapter
 
-        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0 && !loading && hasNext && nextCursor > 0L) {
-                    val last = lm.findLastVisibleItemPosition()
-                    if (last >= laneAdapter.itemCount - 2) {
-                        loadLanes(append = true)
-                    }
-                }
-            }
-        })
-
+        paging = GridPaging(recyclerView) { loadLanes(append = true) }
         RefreshSpinnerOverlay.show(view)
         loadInitial()
     }
 
     override fun onDestroyView() {
+        generation++
         super.onDestroyView()
         RefreshSpinnerOverlay.hide(view)
     }
 
     fun refresh() {
-        if (!isAdded || !::recyclerView.isInitialized) return
-        nextCursor = 0L
-        hasNext = true
-        timelineInserted = false
-        pendingTimelineDays = null
+        if (!isAdded || view == null || !::recyclerView.isInitialized) return
+        pgcLauncher.cancelPending()
         RefreshSpinnerOverlay.show(view)
         recyclerView.scrollToPosition(0)
         loadInitial()
     }
 
     private fun loadInitial() {
+        generation++
         nextCursor = 0L
-        hasNext = true
         timelineInserted = false
         pendingTimelineDays = null
         laneAdapter.clear()
@@ -125,9 +113,10 @@ class SeriesLaneFragment : Fragment() {
     }
 
     private fun loadBangumiTimeline() {
+        val gen = generation
         networkManager.getSeriesTimeLine(object : NetResultCallback<GetTimeLineWrapper> {
             override fun onResponse(response: GetTimeLineWrapper?) {
-                if (!isAdded) return
+                if (!isAdded || generation != gen) return
                 val rawDays = response?.result.orEmpty()
                 if (rawDays.isEmpty()) return
 
@@ -200,19 +189,24 @@ class SeriesLaneFragment : Fragment() {
     }
 
     private fun loadLanes(append: Boolean) {
-        loading = true
+        val gen = generation
+        paging.loading(append)
+        fun failed() {
+            if (gen != generation || view == null) return
+            RefreshSpinnerOverlay.hide(view)
+            paging.failed { loadLanes(append) }
+        }
         networkManager.getLane(
             seriesType,
             if (append) 1 else 0,
             nextCursor,
             object : NetResultCallback<BaseResponse<GetLaneWrapper>> {
                 override fun onResponse(response: BaseResponse<GetLaneWrapper>?) {
-                    loading = false
-                    if (!isAdded) return
-                    val data = response?.data
-                    hasNext = (data?.has_next ?: 0) == 1
-                    nextCursor = data?.next_cursor ?: 0L
-                    val lanes = data?.modules.orEmpty().mapNotNull { mod ->
+                    if (generation != gen || view == null) return
+                    val data = response?.takeIf { it.code == 0 }?.data ?: return failed()
+                    val more = data.has_next == 1 && data.next_cursor > 0L && nextCursor != data.next_cursor
+                    nextCursor = data.next_cursor
+                    val lanes = data.modules.orEmpty().mapNotNull { mod ->
                         val items = mod.items.orEmpty()
                             .filter { !it.title.isNullOrBlank() && !it.cover.isNullOrBlank() }
                             .map {
@@ -238,18 +232,14 @@ class SeriesLaneFragment : Fragment() {
                         )
                     }
                     laneAdapter.appendLanes(lanes)
+                    paging.completed(more)
                     if (!append) {
                         RefreshSpinnerOverlay.hide(view)
                         maybeInsertTimeline()
                     }
                 }
 
-                override fun onFailure(th: Throwable?) {
-                    loading = false
-                    if (!isAdded) return
-                    RefreshSpinnerOverlay.hide(view)
-                    Toast.makeText(requireContext(), "加载失败: ${th?.message ?: "网络异常"}", Toast.LENGTH_SHORT).show()
-                }
+                override fun onFailure(th: Throwable?) = failed()
             }
         )
     }

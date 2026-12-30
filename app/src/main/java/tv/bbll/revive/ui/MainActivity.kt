@@ -2,18 +2,23 @@ package tv.bbll.revive.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.descendants
+import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -37,6 +42,7 @@ import tv.bbll.revive.ui.fragment.SettingsFragment
 import tv.bbll.revive.ui.fragment.SignInFragment
 import tv.bbll.revive.ui.fragment.VideoDetailFragment
 import tv.bbll.revive.ui.player.VideoPlayerFragment
+import tv.bbll.revive.ui.view.GridFocusRecyclerView
 import tv.bbll.revive.ui.view.TabBarView
 import tv.bbll.revive.util.AppLog
 import tv.bbll.revive.util.UiDebugTracer
@@ -152,6 +158,21 @@ class MainActivity : AppCompatActivity() {
 
         tabBarView.updateAvatar(appState.avatar)
         tabBarView.onTabSelected = { tab -> handleTabSelection(tab) }
+        tabBarView.onTabPreview = { tab ->
+            // Passing an account entry must never launch a dialog or cancel a QR attempt.
+            if (canEnterTab() && tab != activeTab && !accountSessionController.hasPendingRestoreAccount() &&
+                (appState.isLogin || (tab != TabBarView.Tab.DYNAMIC && tab != TabBarView.Tab.ME)) &&
+                supportFragmentManager.findFragmentById(R.id.container) !is SignInFragment
+            ) {
+                tabBarView.selectTab(tab)
+                handleTabSelection(tab)
+            }
+        }
+        if (savedInstanceState != null) {
+            activeTab = savedInstanceState.getString("active_tab")?.let(TabBarView.Tab::valueOf)
+            pendingTabAfterLogin = savedInstanceState.getString("login_tab")?.let(TabBarView.Tab::valueOf)
+            activeTab?.let(tabBarView::selectTab)
+        }
         UiDebugTracer.attachFocusTracer("Main", window.decorView)
 
         supportFragmentManager.addOnBackStackChangedListener {
@@ -187,6 +208,12 @@ class MainActivity : AppCompatActivity() {
                 handleBackNavigation()
             }
         })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("active_tab", activeTab?.name)
+        outState.putString("login_tab", pendingTabAfterLogin?.name)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResumeFragments() {
@@ -471,10 +498,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun openSignIn() {
-        pendingTabAfterLogin = TabBarView.Tab.HOME
-        tabBarView.selectTab(TabBarView.Tab.AVATAR)
-        showMainFragment(SignInFragment())
+    fun openSignIn(returnToLive: Boolean = false) {
+        pendingTabAfterLogin = if (returnToLive) TabBarView.Tab.LIVE else TabBarView.Tab.HOME
+        tabBarView.selectTab(if (returnToLive) TabBarView.Tab.LIVE else TabBarView.Tab.AVATAR)
+        val signIn = SignInFragment()
+        if (returnToLive) tabBarView.focusTab(TabBarView.Tab.LIVE)
+        showMainFragment(signIn)
+        if (returnToLive) rootLayout.post {
+            if (canEnterTab() && tabBarView.focusedTab == TabBarView.Tab.LIVE &&
+                supportFragmentManager.findFragmentById(R.id.container) === signIn
+            ) {
+                signIn.view?.findViewById<View>(R.id.button_check_result)?.requestFocus()
+            }
+        }
     }
 
     fun openUpSpace(mid: String, name: String, face: String = "") {
@@ -605,11 +641,92 @@ class MainActivity : AppCompatActivity() {
     private fun currentPlayerFragment(): VideoPlayerFragment? =
         supportFragmentManager.findFragmentByTag(TAG_PLAYER) as? VideoPlayerFragment
 
+    private fun canEnterTab() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        supportFragmentManager.backStackEntryCount == 0 && !supportFragmentManager.isStateSaved
+
+    private fun enterTab(tab: TabBarView.Tab) {
+        tabBarView.cancelPreview()
+        val current = supportFragmentManager.findFragmentById(R.id.container)
+        // HOME can be the destination after an avatar login, but never hosts a login page.
+        val switching = tab != activeTab || tab == TabBarView.Tab.AVATAR ||
+            (current is SignInFragment && (pendingTabAfterLogin != tab || tab == TabBarView.Tab.HOME))
+        tabBarView.selectTab(tab)
+        if (switching) {
+            handleTabSelection(tab)
+        }
+        if (tab == TabBarView.Tab.AVATAR) return
+        // A preview may already be on screen. Transfer focus before the next D-pad event.
+        val preview = current?.view as? ViewGroup
+        if (!switching && preview != null && preview.isLaidOut && !preview.isLayoutRequested) {
+            focusTabContent(tab, preview)
+            return
+        }
+        // Wait for the fragment transaction and the active ViewPager page to lay out.
+        rootLayout.post {
+            if (!canEnterTab() || tabBarView.focusedTab != tab) return@post
+            val page = supportFragmentManager.findFragmentById(R.id.container)?.view as? ViewGroup
+                ?: return@post
+            page.doOnPreDraw {
+                if (!canEnterTab() || tabBarView.focusedTab != tab || activeTab != tab) return@doOnPreDraw
+                if (supportFragmentManager.findFragmentById(R.id.container)?.view === page) focusTabContent(tab, page)
+            }
+            page.invalidate()
+        }
+    }
+
+    private fun focusTabContent(tab: TabBarView.Tab, page: ViewGroup) {
+        val bounds = Rect()
+        val visible = page.descendants.filter { it.isShown && it.getGlobalVisibleRect(bounds) }
+        // Settings has its own section column before the list of options.
+        if (tab == TabBarView.Tab.SETTING && visible.firstOrNull { it.isFocusable && it.isSelected }?.requestFocus() == true) return
+        val grid = visible.filterIsInstance<GridFocusRecyclerView>().firstOrNull()
+        if (grid?.paging?.enter() == true || grid?.requestFocus() == true) return
+        if (tab == TabBarView.Tab.SEARCH && page.findViewById<View>(R.id.view_keyboard)?.requestFocus() == true) return
+        visible.firstOrNull { it.isFocusable && it.isEnabled }?.requestFocus()
+    }
+
+    private fun returnToRail() {
+        tabBarView.focusTab(activeTab ?: TabBarView.Tab.HOME)
+    }
+
+    private fun exitsFirstColumn(): Boolean {
+        val focused = currentFocus ?: return false
+        if (focused is android.widget.EditText) return false
+        var parent: View? = focused
+        while (parent != null && parent.id != R.id.container) {
+            if (parent is GridFocusRecyclerView) {
+                if (parent.id == R.id.recyclerViewRight || parent.id == R.id.recyclerViewSetting || parent.trapLeftEdge) return false
+                if (parent.layoutManager !is GridLayoutManager && !parent.enableLinearVerticalNavigation) break
+                val columns = (parent.layoutManager as? GridLayoutManager)?.spanCount ?: 1
+                val index = parent.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0
+                return index % columns == 0
+            }
+            parent = parent.parent as? View
+        }
+        var target = focused.focusSearch(View.FOCUS_LEFT)
+        while (target != null) {
+            if (target == tabBarView) return true
+            target = target.parent as? View
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         UiDebugTracer.logKeyEvent("Main", event, currentFocus)
         val player = currentPlayerFragment()
         if (player != null && player.handleKeyEvent(event)) {
             return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && canEnterTab()) {
+            val tab = tabBarView.focusedTab
+            if (tab != null && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (event.repeatCount == 0) enterTab(tab)
+                return true
+            }
+            if (tab == null && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && exitsFirstColumn()) {
+                returnToRail()
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -624,6 +741,18 @@ class MainActivity : AppCompatActivity() {
             val targetTab = activeTab ?: TabBarView.Tab.HOME
             tabBarView.selectTab(targetTab)
             handleTabSelection(targetTab)
+            return
+        }
+        if (current is SignInFragment && pendingTabAfterLogin == TabBarView.Tab.LIVE) {
+            pendingTabAfterLogin = null
+            activeTab = TabBarView.Tab.LIVE
+            tabBarView.selectTab(TabBarView.Tab.LIVE)
+            showMainFragment(LiveFragment())
+            returnToRail()
+            return
+        }
+        if (current !is SignInFragment && !tabBarView.hasFocus()) {
+            returnToRail()
             return
         }
         val now = System.currentTimeMillis()

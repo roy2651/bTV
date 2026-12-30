@@ -7,10 +7,13 @@
     <string name="rail_following">关注</string>
     <string name="rail_account">账号</string>
     <string name="live_open_room">输入房间号</string>
+    <string name="home_next_batch">换一批</string>
+    <string name="home_next_batch_failed">换一批失败，请稍后重试</string>
 
     <style name="TvSectionTabs">
         <item name="tabTextColor">@color/tv_navigation_text</item>
-        <item name="tabBackground">@drawable/tab_round_background</item>
+        <item name="android:padding">0dp</item>
+        <item name="tabBackground">@drawable/tv_section_focus</item>
         <item name="tabRippleColor">@android:color/transparent</item>
         <item name="tabIndicator">@drawable/underline</item>
         <item name="tabIndicatorColor">?colorAccent</item>
@@ -54,5 +57,22 @@
         <item name="android:ellipsize">end</item>
         <item name="android:shadowColor">@color/black</item>
         <item name="android:shadowRadius">3.0</item>
+    </style>
+    <string name="live_edge">回到实时</string>
+    <string name="live_reload">刷新直播</string>
+    <style name="TvLiveAction">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_marginStart">5dp</item>
+        <item name="android:layout_marginEnd">5dp</item>
+        <item name="android:visibility">gone</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:background">@drawable/tv_page_status</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
     </style>
 </resources>
