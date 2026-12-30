@@ -57,6 +57,8 @@ class SignInFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         qrImage = view.findViewById(R.id.imageView)
         progressBar = view.findViewById(R.id.progressBar)
+        progressBar.bringToFront()
+        qrImage.setBackgroundResource(R.drawable.tv_qr)
         statusText = view.findViewById(R.id.text_result)
         checkButton = view.findViewById(R.id.button_check_result)
 

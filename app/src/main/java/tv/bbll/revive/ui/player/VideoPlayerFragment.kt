@@ -418,9 +418,7 @@ class VideoPlayerFragment : Fragment() {
             isPlayerPlaying = { exoPlayer?.isPlaying == true },
             currentPositionMs = { exoPlayer?.currentPosition ?: 0L },
             onSwitchUiChanged = { enabled ->
-                playerView.controller.buttonDmSwitch.setImageResource(
-                    if (enabled) R.drawable.icon_dm_enable else R.drawable.icon_dm_disable
-                )
+                playerView.controller.updateDanmakuButton(enabled)
             }
         ).also {
             it.init()
@@ -566,7 +564,7 @@ class VideoPlayerFragment : Fragment() {
             ctrl.resetAutoHide()
         }
         val initialDm = danmakuController?.isEnabled ?: appPrefs.dmSwitch
-        ctrl.buttonDmSwitch.setImageResource(if (initialDm) R.drawable.icon_dm_enable else R.drawable.icon_dm_disable)
+        ctrl.updateDanmakuButton(initialDm)
         ctrl.buttonDmSwitch.setOnClickListener {
             val next = !(danmakuController?.isEnabled ?: appPrefs.dmSwitch)
             danmakuController?.setEnabled(next, persist = true)
@@ -583,6 +581,7 @@ class VideoPlayerFragment : Fragment() {
                 player.isCurrentMediaItemLive && player.isCurrentMediaItemSeekable &&
                 player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
             ) {
+                ctrl.onLiveEdgeRequested()
                 player.seekToDefaultPosition()
                 player.play()
             } else {
@@ -1148,6 +1147,7 @@ class VideoPlayerFragment : Fragment() {
     }
 
     private fun loadLiveStream(roomId: Long) {
+        playerView.controller.onLiveEdgeRequested()
         liveRequest?.cancel()
         danmakuController?.disconnectLiveDanmaku()
         liveFailed = false
@@ -1184,6 +1184,7 @@ class VideoPlayerFragment : Fragment() {
             }
         }
         playerView.hideError()
+        playerView.controller.buttonLiveSettings.text = LiveQualityMenu.label(liveQuality)
         player.setMediaSource(PlayerMediaSourceBuilder.buildLiveSource(line, networkManager.currentUA, liveRoomId))
         player.prepare()
     }

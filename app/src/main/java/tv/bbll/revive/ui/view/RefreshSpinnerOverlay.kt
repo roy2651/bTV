@@ -53,14 +53,14 @@ object RefreshSpinnerOverlay {
             return
         }
         val dp = ctx.resources.displayMetrics.density
-        val size = (96f * dp).toInt()
+        val size = (76f * dp).toInt()
         val pad = (16f * dp).toInt()
         val badge = FrameLayout(ctx).apply {
             tag = TAG_SPINNER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#D81E2028"))
-                setStroke((1.5f * dp).toInt(), Color.parseColor("#33FFFFFF"))
+                setColor(ThemePalette.surfacePanelDarkColor)
+                setStroke((1.5f * dp).toInt(), ThemePalette.borderSubtleColor)
             }
             elevation = 16f * dp
             setPadding(pad, pad, pad, pad)

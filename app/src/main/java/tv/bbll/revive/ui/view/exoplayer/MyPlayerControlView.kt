@@ -67,7 +67,10 @@ class MyPlayerControlView @JvmOverloads constructor(
     val buttonRepeat: AppCompatImageView
     val buttonLiveEdge: TextView
     val buttonLiveReload: TextView
-    val buttonLiveSettings: AppCompatImageView
+    val buttonLiveSettings: TextView
+    private val liveStatus: TextView
+    private val controlCaption: TextView
+    private var pausedSinceReload = false
     val buttonClose: AppCompatImageView
     val loadingProgressBar: ProgressBar
     val positionView: TextView
@@ -138,6 +141,14 @@ class MyPlayerControlView @JvmOverloads constructor(
         buttonLiveReload = findViewById(R.id.button_live_reload)
         buttonLiveSettings = findViewById(R.id.button_live_settings)
         buttonClose = findViewById(R.id.button_close)
+        liveStatus = findViewById(R.id.live_status)
+        controlCaption = findViewById(R.id.control_caption)
+        val buttons = findViewById<android.view.ViewGroup>(R.id.view_bottom_controller)
+        for (i in 0 until buttons.childCount) {
+            buttons.getChildAt(i).setOnFocusChangeListener { button, focused ->
+                controlCaption.text = if (focused) button.contentDescription ?: "" else ""
+            }
+        }
         loadingProgressBar = findViewById(R.id.loading_progress_bar)
         positionView = findViewById(R.id.exo_position)
         durationView = findViewById(R.id.exo_duration)
@@ -263,6 +274,7 @@ class MyPlayerControlView @JvmOverloads constructor(
 
     fun configureForLive(isLive: Boolean) {
         isLiveMode = isLive
+        liveStatus.visibility = if (isLive) View.VISIBLE else View.GONE
         if (!isLive) return
         scrollVideoStaff.visibility = View.GONE
         viewVideoStaff.removeAllViews()
@@ -279,7 +291,15 @@ class MyPlayerControlView @JvmOverloads constructor(
         ).forEach { it.visibility = View.GONE }
 
         val liveButtons = listOf(buttonPlay, buttonLiveEdge, buttonLiveReload, buttonUpInfo, buttonDmSwitch, buttonLiveSettings, buttonClose)
-        liveButtons.forEach { it.visibility = View.VISIBLE }
+        liveButtons.forEach { button ->
+            button.visibility = View.VISIBLE
+            val lp = button.layoutParams as android.view.ViewGroup.MarginLayoutParams
+            val density = resources.displayMetrics.density
+            lp.height = (49 * density).toInt()
+            if (lp.width > 0) lp.width = lp.height
+            lp.marginEnd = (10 * density).toInt()
+            button.layoutParams = lp
+        }
         liveButtons.forEachIndexed { idx, btn ->
             btn.nextFocusLeftId = if (idx > 0) liveButtons[idx - 1].id else btn.id
             btn.nextFocusRightId = if (idx < liveButtons.lastIndex) liveButtons[idx + 1].id else btn.id
@@ -358,12 +378,32 @@ class MyPlayerControlView @JvmOverloads constructor(
             else -> String.format(Locale.US, "%.2fx", speed)
         }
         textSpeedBadge.text = label
-        val color = if (kotlin.math.abs(speed - 1.0f) < 0.01f) {
-            android.graphics.Color.WHITE
-        } else {
-            tv.bbll.revive.util.ThemePalette.accentTextColor(context)
+        describe(buttonSpeed, "倍速 · $label")
+    }
+
+    private fun describe(button: View, description: String) {
+        button.contentDescription = description
+        if (button.isFocused) controlCaption.text = description
+    }
+
+    fun updateDanmakuButton(enabled: Boolean) {
+        buttonDmSwitch.setImageResource(if (enabled) R.drawable.icon_dm_enable else R.drawable.icon_dm_disable)
+        describe(buttonDmSwitch, if (enabled) "弹幕已开" else "弹幕已关")
+    }
+
+    fun onLiveEdgeRequested() {
+        pausedSinceReload = false
+    }
+
+    private fun updateLiveStatus(p: Player) {
+        if (!isLiveMode) return
+        liveStatus.text = when {
+            p.playerError != null || p.playbackState == Player.STATE_ENDED -> "直播中断"
+            !p.playWhenReady -> "已暂停"
+            p.playbackState != Player.STATE_READY -> "正在连接"
+            pausedSinceReload -> "继续播放 · 可回到实时"
+            else -> "直播中"
         }
-        textSpeedBadge.setTextColor(color)
     }
 
     // A live stream can be reconnecting or buffering while playback is still requested.
@@ -379,10 +419,18 @@ class MyPlayerControlView @JvmOverloads constructor(
     fun updatePlayPauseButton() {
         val pause = player?.let(::shouldPause) == true
         buttonPlay.setImageResource(if (pause) R.drawable.icon_pause else R.drawable.icon_play)
+        describe(buttonPlay, if (pause) "暂停" else "播放")
+        player?.let { p ->
+            if (isLiveMode && !p.playWhenReady && p.playbackState == Player.STATE_READY) {
+                pausedSinceReload = true
+            }
+            updateLiveStatus(p)
+        }
     }
 
     fun updateProgress() {
         val p = player ?: return
+        updateLiveStatus(p)
         val duration = p.duration.coerceAtLeast(0L)
         val position = p.currentPosition.coerceAtLeast(0L)
         val buffered = p.bufferedPosition.coerceAtLeast(0L)

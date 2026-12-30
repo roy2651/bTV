@@ -1,24 +1,29 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <color name="backgroundColor">#050505</color>
+    <color name="backgroundColor">#10131E</color>
     <color name="black">#000000</color>
-    <color name="colorAccent">#bb86fc</color>
-    <color name="colorAccent2">#88bb86fc</color>
-    <color name="divideColor">#444444</color>
-    <color name="fourthBackgroundColor">#626262</color>
+    <color name="colorAccent">#B79DFF</color>
+    <color name="colorAccent2">#6040CC</color>
+    <color name="divideColor">#32364B</color>
+    <color name="fourthBackgroundColor">#3A3258</color>
     <color name="pink">#e9618d</color>
     <!-- API 21/22 TaskDescription requires an opaque primary color -->
     <color name="pink_primary">#FFD87A96</color>
-    <color name="purple_500">#6200ee</color>
-    <color name="purple_700">#3700b3</color>
-    <color name="subBackgroundColor">#232323</color>
-    <color name="subTextColor">#cccccc</color>
-    <color name="systemBackgroundColor">#303030</color>
-    <color name="tab_normal">#999999</color>
-    <color name="teal_200">#03dac5</color>
-    <color name="teal_700">#018786</color>
-    <color name="textColor">#eeeeee</color>
-    <color name="thirdBackgroundColor">#454545</color>
+    <color name="purple_500">#6845DA</color>
+    <color name="purple_700">#5131D3</color>
+    <color name="subBackgroundColor">#191C2A</color>
+    <color name="subTextColor">#B6BED3</color>
+    <color name="systemBackgroundColor">#111422</color>
+    <color name="tab_normal">#ABB4CD</color>
+    <color name="teal_200">#87F4D1</color>
+    <color name="teal_700">#258273</color>
+    <color name="textColor">#F7F8FF</color>
+    <color name="thirdBackgroundColor">#23283B</color>
     <color name="transparent">#00000000</color>
     <color name="white">#ffffff</color>
+    <color name="tv_focus">#DED5FF</color>
+    <color name="tv_focus_ink">#18152A</color>
+    <color name="tv_focus_fill">#6040CC</color>
+    <color name="tv_control">#F2292D40</color>
+    <color name="tv_live">#FF616B</color>
 </resources>

@@ -33,8 +33,8 @@ object TvDialogs {
     fun createPanel(
         context: Context,
         cornerRadiusDp: Float = 14f,
-        bgColor: Int = Color.parseColor("#F51E212B"),
-        strokeColor: Int = Color.parseColor("#44FFFFFF"),
+        bgColor: Int = ThemePalette.surfacePanelColor,
+        strokeColor: Int = ThemePalette.borderSubtleColor,
         strokeWidthDp: Float = 1.5f,
         padHDp: Float = 28f,
         padVDp: Float = 22f
@@ -119,7 +119,7 @@ object TvDialogs {
     fun makeActionButton(
         context: Context,
         label: String,
-        normalColor: Int = Color.parseColor("#44FFFFFF"),
+        normalColor: Int = ThemePalette.surfaceChipColor,
         focusColor: Int = ThemePalette.focusHighlightColor(context),
         padHDp: Float = 20f,
         padVDp: Float = 10f,
@@ -129,11 +129,11 @@ object TvDialogs {
         val dp = context.resources.displayMetrics.density
         val normalBg = GradientDrawable().apply {
             setColor(normalColor)
-            cornerRadius = 8f * dp
+            cornerRadius = 20f * dp
         }
         val focusBg = GradientDrawable().apply {
             setColor(focusColor)
-            cornerRadius = 8f * dp
+            cornerRadius = 20f * dp
         }
         return TextView(context).apply {
             text = label
@@ -321,11 +321,11 @@ object TvDialogs {
 
         val scrollNormalBg = GradientDrawable().apply {
             setColor(Color.TRANSPARENT)
-            cornerRadius = 8f * dp
+            cornerRadius = 20f * dp
         }
         val scrollFocusBg = GradientDrawable().apply {
             setColor(Color.parseColor("#18FFFFFF"))
-            cornerRadius = 8f * dp
+            cornerRadius = 20f * dp
             setStroke((1.5f * dp).toInt().coerceAtLeast(1), focusColor)
         }
         val scrollHeightRatio = if (hasMentions) 0.44f else 0.56f

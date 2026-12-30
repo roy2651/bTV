@@ -6,7 +6,7 @@
 用遥控器浏览视频、查看关注动态，或直接进入直播间。登录状态保存在本机，请在转让设备前清除应用数据。
 
 基于 BeidouChangxi 的 BBLL Revive 修改，遵循 GPL-2.0。
-https://github.com/beidouchangxi/BBLL-Revive"</string>
+https://github.com/roy2651/bTV"</string>
     <string name="app_name">bTV</string>
     <string name="badge">BADGE</string>
     <string name="button_check_scan_result">点击查看扫码结果</string>

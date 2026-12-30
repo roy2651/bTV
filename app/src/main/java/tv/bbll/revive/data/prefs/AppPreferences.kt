@@ -33,7 +33,7 @@ class AppPreferences(private val context: Context) {
         set(value) = PrefUtil.putInt(context, KEY_IMAGE_QUALITY, value)
 
     var appTheme: String
-        get() = PrefUtil.getString(context, KEY_APP_THEME, "黑色")
+        get() = PrefUtil.getString(context, KEY_APP_THEME, "深夜蓝")
         set(value) = PrefUtil.putString(context, KEY_APP_THEME, value)
 
     var fullScreenMode: Boolean

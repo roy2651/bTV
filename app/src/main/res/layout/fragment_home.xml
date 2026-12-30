@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.constraintlayout.widget.ConstraintLayout android:layout_width="match_parent" android:layout_height="match_parent"
   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <TextClock android:textSize="@dimen/px50" android:textStyle="bold" android:textColor="?android:textColorPrimary" android:id="@id/text_clock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="@dimen/px30" android:layout_marginRight="@dimen/px50" android:layout_marginEnd="@dimen/px50" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" />
-    <com.google.android.material.tabs.TabLayout style="@style/TvSectionTabs" android:id="@id/tabLayout" android:layout_width="wrap_content" android:layout_height="@dimen/px80" android:layout_marginLeft="@dimen/px30" android:layout_marginStart="@dimen/px30" app:layout_constraintBottom_toBottomOf="@id/text_clock" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="@id/text_clock" app:tabMaxWidth="@dimen/px200" app:tabMode="scrollable" app:tabTextAppearance="@style/TopPageTabText" />
+    <TextClock android:textSize="20sp" android:textStyle="bold" android:textColor="?android:textColorPrimary" android:id="@id/text_clock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:layout_marginTop="21dp" android:layout_marginRight="12dp" android:layout_marginEnd="12dp" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" />
+    <com.google.android.material.tabs.TabLayout style="@style/TvSectionTabs" android:id="@id/tabLayout" android:layout_width="wrap_content" android:layout_height="@dimen/px80" android:layout_marginLeft="0dp" android:layout_marginStart="0dp" app:layout_constraintBottom_toBottomOf="@id/text_clock" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="@id/text_clock" app:tabMaxWidth="@dimen/px200" app:tabMode="scrollable" app:tabTextAppearance="@style/TopPageTabText" />
     <androidx.appcompat.widget.AppCompatTextView
         android:id="@+id/change_batch"
         android:layout_width="wrap_content"
         android:layout_height="38dp"
         android:layout_marginEnd="18dp"
-        android:background="@drawable/tv_page_status"
+        android:background="@drawable/tv_pill"
         android:clickable="true"
         android:drawablePadding="7dp"
         android:focusable="true"
@@ -16,11 +16,12 @@
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
         android:text="@string/home_next_batch"
-        android:textColor="@color/white"
+        android:textColor="@color/tv_pill_text"
         android:textSize="16sp"
+        app:drawableTint="@color/tv_pill_text"
         app:drawableStartCompat="@drawable/ic_change_batch"
         app:layout_constraintBottom_toBottomOf="@id/tabLayout"
         app:layout_constraintEnd_toStartOf="@id/text_clock"
         app:layout_constraintTop_toTopOf="@id/tabLayout" />
-    <androidx.viewpager.widget.ViewPager android:id="@id/viewPager" android:layout_marginTop="8dp" android:layout_width="match_parent" android:layout_height="0.0dp" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintTop_toBottomOf="@id/tabLayout" />
+    <androidx.viewpager.widget.ViewPager android:id="@id/viewPager" android:layout_marginTop="18dp" android:layout_width="match_parent" android:layout_height="0.0dp" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintTop_toBottomOf="@id/tabLayout" />
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -82,7 +82,7 @@ class MyPlayerSettingView @JvmOverloads constructor(
             orientation = LinearLayout.VERTICAL
             isClickable = true
             background = ThemePalette.roundedDrawable(
-                fillColor = Color.parseColor("#F21C1F28"),
+                fillColor = ThemePalette.surfacePanelDarkColor,
                 cornerRadiusPx = context.dpF(14f),
                 strokeWidthPx = context.dp(1f),
                 strokeColor = ThemePalette.borderSubtleColor

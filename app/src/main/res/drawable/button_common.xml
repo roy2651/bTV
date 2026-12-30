@@ -4,19 +4,19 @@
     <item android:state_pressed="true">
         <shape>
             <solid android:color="?colorPrimary" />
-            <corners android:radius="@dimen/px100" />
+            <corners android:radius="24dp" />
         </shape>
     </item>
     <item android:state_focused="true">
         <shape>
             <solid android:color="?colorControlHighlight" />
-            <corners android:radius="@dimen/px100" />
+            <corners android:radius="24dp" />
         </shape>
     </item>
     <item>
         <shape>
-            <solid android:color="?buttonBackgroundColor" />
-            <corners android:radius="@dimen/px100" />
+            <solid android:color="@color/tv_control" />
+            <corners android:radius="24dp" />
         </shape>
     </item>
 </selector>

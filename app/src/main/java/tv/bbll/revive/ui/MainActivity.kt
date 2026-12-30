@@ -87,7 +87,8 @@ class MainActivity : AppCompatActivity() {
             when (appliedTheme) {
                 "黑色" -> R.style.Theme_Blbl_Dark
                 "灰色" -> R.style.Theme_Blbl_Gray
-                else -> R.style.Theme_Blbl_Pink
+                "粉红" -> R.style.Theme_Blbl_Pink
+                else -> R.style.Theme_Blbl_NoActionBar
             }
         )
         super.onCreate(savedInstanceState)
@@ -248,6 +249,7 @@ class MainActivity : AppCompatActivity() {
                 window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(gray))
             }
             else -> {
+                mainBackgroundImage.setBackgroundResource(if (current == "粉红") R.mipmap.background_image else R.drawable.tv_night)
                 mainBackgroundImage.visibility = View.VISIBLE
                 rootLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             }

@@ -39,6 +39,7 @@ internal class SettingsSectionBuilder(
         fun showOptionDialog(title: String, options: List<String>, currentIndex: Int, onSelected: (Int) -> Unit)
         fun showBooleanOptionDialog(title: String, currentValue: Boolean, rowPos: Int, onSave: (Boolean) -> Unit)
         fun clearCacheAsync(rowPos: Int)
+        fun checkVersion()
         fun onThemeChanged()
         fun onFullScreenChanged()
         fun showCastNameDialog(rowPos: Int)
@@ -69,7 +70,7 @@ internal class SettingsSectionBuilder(
                 host.refreshRow(pos)
             }
         },
-        SettingsFragment.SettingRow("bTV 版本", BuildConfig.VERSION_NAME),
+        SettingsFragment.SettingRow("检查更新", "bTV · ${BuildConfig.VERSION_NAME}") { host.checkVersion() },
         SettingsFragment.SettingRow("默认启动页面", appPrefs.startPage) { pos ->
             val opts = listOf("推荐", "热门", "番剧", "影视", "分区", "动态", "直播", "历史", "稍后观看")
             host.showOptionDialog("默认启动页面", opts, opts.indexOf(appPrefs.startPage)) { idx ->
@@ -93,7 +94,7 @@ internal class SettingsSectionBuilder(
             }
         },
         SettingsFragment.SettingRow("主题", appPrefs.appTheme) { pos ->
-            val opts = listOf("粉红", "黑色", "灰色")
+            val opts = listOf("深夜蓝", "粉红", "黑色", "灰色")
             host.showOptionDialog("主题", opts, opts.indexOf(appPrefs.appTheme)) { idx ->
                 appPrefs.appTheme = opts[idx]
                 host.onThemeChanged()

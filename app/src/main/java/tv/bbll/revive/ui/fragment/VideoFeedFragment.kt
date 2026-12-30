@@ -81,6 +81,7 @@ class VideoFeedFragment : Fragment() {
         recyclerView.setItemViewCacheSize(16)
         paging = GridPaging(recyclerView) { loadData(append = true) }
         if (feedType == FeedType.RECOMMEND && parentFragment is HomeFragment) {
+            paging.showBrowseHint()
             recyclerView.onTopEdgeEscape = {
                 parentFragment?.view?.findViewById<View>(R.id.change_batch)?.requestFocus()
             }

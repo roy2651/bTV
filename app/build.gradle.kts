@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.roy2651.btv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -46,11 +46,8 @@ android {
             resValue("string", "launcher_label", "bTV")
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            // CI builds unsigned first. Only the protected publish job has signing access.
+            if (hasReleaseKeystore) signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

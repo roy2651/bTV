@@ -3,115 +3,108 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@id/click_view"
-    android:background="@drawable/cell_background"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="12dp"
     android:focusable="true"
     android:clickable="true"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
-    <androidx.appcompat.widget.AppCompatImageView
-        android:id="@id/imageView"
-        android:background="@drawable/video_placeholder_bg"
+    <FrameLayout
+        android:id="@+id/tv_cover"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp"
-        android:scaleType="centerCrop"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        android:padding="4dp"
+        android:duplicateParentState="true"
+        android:background="@drawable/tv_cover_ring"
         app:layout_constraintDimensionRatio="h,16:9"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="40dp"
-        android:background="@drawable/focus_background_round"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="6dp"
-        android:paddingEnd="6dp"
-        android:paddingTop="15dp"
-        app:layout_constraintBottom_toBottomOf="@id/imageView"
-        app:layout_constraintEnd_toEndOf="@id/imageView"
-        app:layout_constraintStart_toStartOf="@id/imageView">
-
+        app:layout_constraintTop_toTopOf="parent">
         <androidx.appcompat.widget.AppCompatImageView
-            android:id="@id/icon_play_count"
-            android:layout_width="15dp"
-            android:layout_height="15dp"
-            app:srcCompat="@drawable/icon_video_play_count" />
-        <androidx.appcompat.widget.AppCompatTextView
-            android:id="@id/text_play_count"
-            style="@style/TvCardStatistic"
-            android:layout_marginStart="3dp" />
-        <androidx.appcompat.widget.AppCompatImageView
-            android:id="@id/icon_danmaku"
-            android:layout_width="15dp"
-            android:layout_height="15dp"
-            android:layout_marginStart="6dp"
-            app:srcCompat="@drawable/icon_video_danmaku" />
-        <androidx.appcompat.widget.AppCompatTextView
-            android:id="@id/text_danmaku_count"
-            style="@style/TvCardStatistic"
-            android:layout_marginStart="3dp"
-            android:maxWidth="50dp" />
-        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-        <androidx.appcompat.widget.AppCompatTextView
-            android:id="@id/text_duration"
-            style="@style/TvCardStatistic"
-            android:gravity="end"
-            android:layout_marginStart="4dp" />
-    </LinearLayout>
-
-    <ProgressBar
-        android:id="@id/progressBar"
-        android:visibility="gone"
-        android:layout_width="0dp"
-        android:layout_height="@dimen/px3"
-        android:progressDrawable="@drawable/default_progress_bar"
-        app:layout_constraintEnd_toEndOf="@id/imageView"
-        app:layout_constraintStart_toStartOf="@id/imageView"
-        app:layout_constraintTop_toBottomOf="@id/imageView"
-        style="?android:progressBarStyleHorizontal" />
+            android:id="@id/imageView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_gravity="bottom"
+            android:gravity="center_vertical"
+            android:background="@drawable/focus_background_round"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="16dp">
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@id/icon_play_count"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                app:srcCompat="@drawable/icon_video_play_count" />
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@id/text_play_count"
+                style="@style/TvCardStatistic"
+                android:layout_marginStart="2dp"
+                android:maxWidth="44dp" />
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@id/icon_danmaku"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_marginStart="4dp"
+                app:srcCompat="@drawable/icon_video_danmaku" />
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@id/text_danmaku_count"
+                style="@style/TvCardStatistic"
+                android:layout_marginStart="2dp"
+                android:maxWidth="44dp" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@id/text_duration"
+                style="@style/TvCardStatistic"
+                android:layout_marginStart="4dp"
+                android:gravity="end"
+                android:maxWidth="136dp" />
+        </LinearLayout>
+        <ProgressBar
+            android:id="@id/progressBar"
+            style="?android:progressBarStyleHorizontal"
+            android:visibility="gone"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="bottom"
+            android:progressDrawable="@drawable/default_progress_bar" />
+    </FrameLayout>
 
     <androidx.appcompat.widget.AppCompatTextView
         android:id="@id/textView"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:textColor="?android:textColorPrimary"
+        android:duplicateParentState="true"
+        android:textColor="@color/tv_card_title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        android:layout_marginTop="5dp"
         android:ellipsize="end"
         android:lines="2"
         android:includeFontPadding="false"
-        app:layout_constraintEnd_toEndOf="@id/imageView"
-        app:layout_constraintStart_toStartOf="@id/imageView"
-        app:layout_constraintTop_toBottomOf="@id/imageView" />
-
-    <androidx.appcompat.widget.AppCompatImageView
-        android:id="@id/image_avatar"
-        android:layout_width="16dp"
-        android:layout_height="14dp"
-        app:layout_constraintBottom_toBottomOf="@id/textView_owner"
-        app:layout_constraintStart_toStartOf="@id/textView"
-        app:layout_constraintTop_toTopOf="@id/textView_owner"
-        app:srcCompat="@drawable/icon_video_up"
-        app:tint="?android:textColorSecondary" />
+        app:layout_constraintEnd_toEndOf="@id/tv_cover"
+        app:layout_constraintStart_toStartOf="@id/tv_cover"
+        app:layout_constraintTop_toBottomOf="@id/tv_cover" />
 
     <androidx.appcompat.widget.AppCompatTextView
         android:id="@id/textView_owner"
         android:textSize="13sp"
         android:textColor="?android:textColorSecondary"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:layout_marginStart="4dp"
+        app:layout_constraintStart_toStartOf="@id/textView"
+        app:layout_constraintEnd_toEndOf="@id/textView"
+        app:layout_constraintTop_toBottomOf="@id/textView"
+        android:layout_height="wrap_content"
         android:ellipsize="end"
-        android:maxLines="1"
-        app:layout_constraintStart_toEndOf="@id/image_avatar"
-        app:layout_constraintEnd_toEndOf="@id/imageView"
-        app:layout_constraintTop_toBottomOf="@id/textView" />
+        android:maxLines="1" />
 </androidx.constraintlayout.widget.ConstraintLayout>

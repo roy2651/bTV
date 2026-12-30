@@ -14,6 +14,16 @@ import tv.bbll.revive.R
 import tv.bbll.revive.util.ImageUrlUtils
 import tv.bbll.revive.util.ThemePalette
 
+// Limit large counts to four digits so a unit is never replaced by an ellipsis.
+internal fun compactCardCount(value: String): String {
+    val unit = value.lastOrNull()
+    if (unit != '万' && unit != '亿') return value
+    val number = value.dropLast(1)
+    return if (number.endsWith(".0") || number.substringBefore('.').length >= 4) {
+        number.substringBefore('.') + unit
+    } else value
+}
+
 enum class MediaKind { VIDEO, PGC, LIVE, USER, UNSUPPORTED }
 
 data class MediaCardItem(
@@ -77,7 +87,7 @@ class VideoGridAdapter(
             view.layoutParams = RecyclerView.LayoutParams(itemWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val vh = VH(view)
-        val radiusPx = 8f * parent.resources.displayMetrics.density
+        val radiusPx = 10f * parent.resources.displayMetrics.density
         vh.image.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, outline: Outline) {
                 outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
@@ -95,13 +105,22 @@ class VideoGridAdapter(
         } else {
             item.upName.ifEmpty { item.pubTimeText }
         }
-        holder.playCount.text = item.playCountText
-        holder.danmakuCount.text = item.danmakuText
+        holder.playCount.text = compactCardCount(item.playCountText)
+        holder.danmakuCount.text = compactCardCount(item.danmakuText)
         holder.playCount.visibility = if (item.playCountText.isBlank()) View.GONE else View.VISIBLE
         holder.playIcon.visibility = holder.playCount.visibility
         holder.danmakuCount.visibility = if (item.danmakuText.isBlank()) View.GONE else View.VISIBLE
         holder.danmakuIcon.visibility = holder.danmakuCount.visibility
-        holder.duration.text = item.durationText
+        holder.duration.apply {
+            text = if (item.isLive) {
+                listOf("直播", item.durationText.takeUnless { it == "直播" }).filterNotNull()
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+            } else item.durationText
+            visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+            setBackgroundResource(if (item.isLive) R.drawable.tv_live_badge else 0)
+            val inset = if (item.isLive) (4 * resources.displayMetrics.density).toInt() else 0
+            setPadding(inset, inset / 2, inset, inset / 2)
+        }
 
         val placeholderRes = ThemePalette.videoPlaceholderRes(holder.image.context)
         holder.image.setBackgroundResource(placeholderRes)
@@ -129,16 +148,26 @@ class VideoGridAdapter(
         } else {
             holder.clickView.setOnLongClickListener(null)
         }
-        holder.clickView.setOnFocusChangeListener { v, hasFocus ->
-            val scale = if (hasFocus) 1.05f else 1.0f
-            v.animate().scaleX(scale).scaleY(scale).setDuration(90).withLayer().start()
-        }
+    }
+
+    override fun onViewRecycled(holder: VH) {
+        holder.cover.animate().cancel()
+        holder.cover.scaleX = 1f
+        holder.cover.scaleY = 1f
+        super.onViewRecycled(holder)
     }
 
     override fun getItemCount(): Int = items.size
 
     class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val clickView: View = itemView.findViewById(R.id.click_view)
+        val cover: View = itemView.findViewById(R.id.tv_cover)
+        init {
+            clickView.setOnFocusChangeListener { _, focused ->
+                val scale = if (focused) 1.025f else 1f
+                cover.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
+            }
+        }
         val image: AppCompatImageView = itemView.findViewById(R.id.imageView)
         val title: AppCompatTextView = itemView.findViewById(R.id.textView)
         val owner: AppCompatTextView = itemView.findViewById(R.id.textView_owner)

@@ -40,6 +40,7 @@ import java.io.File
 
 class SettingsFragment : Fragment() {
 
+    private val updater = tv.bbll.revive.update.AppUpdater()
     private val networkManager: NetworkManager by inject()
     private val appPrefs: AppPreferences by inject()
     private val castManager: CastManager by inject()
@@ -107,6 +108,11 @@ class SettingsFragment : Fragment() {
                 ) = this@SettingsFragment.showBooleanOptionDialog(title, currentValue, rowPos, onSave)
 
                 override fun clearCacheAsync(rowPos: Int) = this@SettingsFragment.clearCacheAsync(rowPos)
+                override fun checkVersion() {
+                    updater.checkForUpdate(requireContext(), viewLifecycleOwner.lifecycleScope) {
+                        isResumed && isVisible && currentSection == SettingSection.COMMON
+                    }
+                }
                 override fun onThemeChanged() { (activity as? MainActivity)?.applyTheme() }
                 override fun onFullScreenChanged() { (activity as? MainActivity)?.applyFullScreenMode() }
                 override fun showCastNameDialog(rowPos: Int) = this@SettingsFragment.showCastNameDialog(rowPos)

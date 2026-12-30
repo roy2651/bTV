@@ -31,6 +31,9 @@ echo "==> Running unit tests and Release R8 build..."
 bash "$GRADLE_BIN" -p "$REPO_DIR" testDebugUnitTest lintDebug assembleRelease "$@"
 
 APK_PATH="$REPO_DIR/app/build/outputs/apk/release/app-release.apk"
+if [[ ! -f "$REPO_DIR/signing/keystore.properties" ]]; then
+  APK_PATH="$REPO_DIR/app/build/outputs/apk/release/app-release-unsigned.apk"
+fi
 if [[ -f "$APK_PATH" ]]; then
   APK_BYTES="$(wc -c < "$APK_PATH" | tr -d '[:space:]')"
   APK_MB="$(awk -v bytes="$APK_BYTES" 'BEGIN { printf "%.2f", bytes / 1048576 }')"

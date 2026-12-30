@@ -5,8 +5,18 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:paddingTop="@dimen/tv_edge_vertical"
-    android:paddingEnd="10dp"
+    android:paddingStart="20dp"
+    android:paddingEnd="11dp"
     android:paddingBottom="@dimen/tv_edge_vertical">
+
+    <ImageView
+        android:layout_width="87dp"
+        android:layout_height="37dp"
+        android:layout_marginStart="9dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="22dp"
+        android:contentDescription="@string/app_name"
+        android:src="@drawable/btv_wordmark" />
 
     <LinearLayout android:id="@id/button_search" style="@style/TvNavigationItem">
         <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
@@ -48,7 +58,7 @@
 
     <LinearLayout android:id="@+id/rail_account" style="@style/TvNavigationItem" android:nextFocusUp="@id/button_me">
         <androidx.appcompat.widget.AppCompatImageView android:id="@+id/rail_avatar"
-            style="@style/TvNavigationIcon" app:srcCompat="@mipmap/default_avatar" />
+            style="@style/TvNavigationIcon" app:srcCompat="@drawable/tv_account" />
         <TextView style="@style/TvNavigationLabel" android:text="@string/rail_account" />
     </LinearLayout>
 

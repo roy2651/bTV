@@ -16,6 +16,28 @@ import tv.bbll.revive.util.dp
 
 /** One status view per list, scoped to its pager page. Never append a fake media card. */
 internal class GridPaging(private val grid: GridFocusRecyclerView, private val next: () -> Unit) {
+    private var browseHint: TextView? = null
+
+    fun showBrowseHint() {
+        val parent = grid.parent as? FrameLayout ?: return
+        val height = grid.context.dp(43f)
+        grid.layoutParams = (grid.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = height }
+        browseHint = TextView(grid.context).apply {
+            gravity = Gravity.CENTER
+            text = "﹀  继续向下浏览"
+            textSize = 13f
+            setTextColor(tv.bbll.revive.util.ThemePalette.textHintColor)
+            visibility = View.GONE
+            parent.addView(this, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM
+            ))
+        }
+        (status.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.bottomMargin = 0
+            status.layoutParams = it
+        }
+    }
+
     private var retry: (() -> Unit)? = null
     private var pendingPosition: Int? = null
     private var ready = false
@@ -29,9 +51,9 @@ internal class GridPaging(private val grid: GridFocusRecyclerView, private val n
         id = View.generateViewId()
         visibility = View.GONE
         gravity = Gravity.CENTER
-        textSize = 15f
+        textSize = 16f
         setTextColor(Color.WHITE)
-        setPadding(context.dp(16f), context.dp(6f), context.dp(16f), context.dp(6f))
+        setPadding(context.dp(20f), context.dp(10f), context.dp(20f), context.dp(10f))
         setBackgroundResource(R.drawable.tv_page_status)
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         setOnFocusChangeListener { _, focused ->
@@ -84,6 +106,7 @@ internal class GridPaging(private val grid: GridFocusRecyclerView, private val n
     private fun updateVisibility() {
         val show = message.isNotEmpty() && (count == 0 || appending || lastVisible() >= count - 1 || status.hasFocus())
         status.visibility = if (show) View.VISIBLE else View.GONE
+        browseHint?.visibility = if (!show && count > 0 && grid.canScrollVertically(1)) View.VISIBLE else View.GONE
     }
 
     private fun show(text: String, action: (() -> Unit)? = null) {

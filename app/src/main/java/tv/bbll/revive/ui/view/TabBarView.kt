@@ -81,12 +81,12 @@ class TabBarView @JvmOverloads constructor(
             Glide.with(context)
                 .load(normalized)
                 .apply(RequestOptions.circleCropTransform())
-                .placeholder(R.mipmap.default_avatar)
-                .error(R.mipmap.default_avatar)
+                .placeholder(R.drawable.tv_account)
+                .error(R.drawable.tv_account)
                 .into(imageAvatar)
         } else {
             Glide.with(context).clear(imageAvatar)
-            imageAvatar.setImageResource(R.mipmap.default_avatar)
+            imageAvatar.setImageResource(R.drawable.tv_account)
         }
     }
 }

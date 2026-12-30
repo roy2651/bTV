@@ -5,6 +5,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdaterTest {
+    @Test
+    fun releasePageUsesOurRepositoryAndTheExactSignedAsset() {
+        val json = """{"tag_name":"v2.0.1","assets":[{"name":"bTV-v2.0.1.apk"}],"body":"更新"}"""
+        val release = AppUpdater.parseRelease(json)
+        assertTrue(release.page == "https://github.com/roy2651/bTV/releases/tag/v2.0.1")
+        assertTrue(AppUpdater.isRemoteVersionNewer(release.tag, "2.0.0"))
+        assertTrue(runCatching { AppUpdater.parseRelease(json.replace("bTV-", "debug-")) }.isFailure)
+        assertTrue(runCatching { AppUpdater.parseRelease(json.replace("v2.", "../v2.")) }.isFailure)
+        assertTrue(runCatching { AppUpdater.parseRelease(json.replaceFirst("{", """{"draft":true,""")) }.isFailure)
+    }
+
 
     @Test
     fun isRemoteVersionNewer_comparesSemanticSegments() {
