@@ -28,45 +28,11 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:scaleType="centerCrop" />
-        <LinearLayout
+        <View
             android:layout_width="match_parent"
-            android:layout_height="42dp"
+            android:layout_height="43dp"
             android:layout_gravity="bottom"
-            android:gravity="center_vertical"
-            android:background="@drawable/focus_background_round"
-            android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:paddingTop="16dp">
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@id/icon_play_count"
-                android:layout_width="13dp"
-                android:layout_height="13dp"
-                app:srcCompat="@drawable/icon_video_play_count" />
-            <androidx.appcompat.widget.AppCompatTextView
-                android:id="@id/text_play_count"
-                style="@style/TvCardStatistic"
-                android:layout_marginStart="2dp"
-                android:maxWidth="44dp" />
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@id/icon_danmaku"
-                android:layout_width="13dp"
-                android:layout_height="13dp"
-                android:layout_marginStart="4dp"
-                app:srcCompat="@drawable/icon_video_danmaku" />
-            <androidx.appcompat.widget.AppCompatTextView
-                android:id="@id/text_danmaku_count"
-                style="@style/TvCardStatistic"
-                android:layout_marginStart="2dp"
-                android:maxWidth="44dp" />
-            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-            <androidx.appcompat.widget.AppCompatTextView
-                android:id="@id/text_duration"
-                style="@style/TvCardStatistic"
-                android:layout_marginStart="4dp"
-                android:gravity="end"
-                android:maxWidth="136dp" />
-        </LinearLayout>
+            android:background="@drawable/focus_background_round" />
         <ProgressBar
             android:id="@id/progressBar"
             style="?android:progressBarStyleHorizontal"
@@ -77,6 +43,49 @@
             android:progressDrawable="@drawable/default_progress_bar" />
     </FrameLayout>
 
+    <!-- Keep text at native scale. Only the artwork and focus ring expand. -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="7dp"
+        android:baselineAligned="true"
+        android:gravity="top"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="@id/tv_cover"
+        app:layout_constraintEnd_toEndOf="@id/tv_cover"
+        app:layout_constraintStart_toStartOf="@id/tv_cover">
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@id/icon_play_count"
+            android:layout_width="14dp"
+            android:layout_height="20dp"
+            app:srcCompat="@drawable/icon_video_play_count" />
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@id/text_play_count"
+            style="@style/TvCardStatistic"
+            android:layout_marginStart="3dp"
+            android:maxWidth="44dp" />
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@id/icon_danmaku"
+            android:layout_width="14dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="8dp"
+            app:srcCompat="@drawable/icon_video_danmaku" />
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@id/text_danmaku_count"
+            style="@style/TvCardStatistic"
+            android:layout_marginStart="3dp"
+            android:maxWidth="44dp" />
+        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@id/text_duration"
+            style="@style/TvCardStatistic"
+            android:layout_marginStart="4dp"
+            android:gravity="center_vertical|end"
+            android:maxWidth="136dp" />
+    </LinearLayout>
+
     <androidx.appcompat.widget.AppCompatTextView
         android:id="@id/textView"
         android:textSize="16sp"
@@ -84,7 +93,7 @@
         android:duplicateParentState="true"
         android:textColor="@color/tv_card_title"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="45dp"
         android:layout_marginStart="4dp"
         android:layout_marginEnd="4dp"
         android:layout_marginTop="5dp"

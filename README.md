@@ -1,8 +1,39 @@
-# bTV
+<p align="center">
+  <img src="docs/brand/hero.png" width="100%" alt="bTV，用遥控器，在大屏看 B 站。" />
+</p>
 
-用于 Android 电视、投影仪和电视盒子的第三方哔哩哔哩客户端。可直接在大屏上点播、观看直播和查看弹幕，不需要手机投屏。手机只在选择扫码登录、手机辅助输入等功能时使用。
+<p align="center">
+  <a href="https://github.com/roy2651/bTV/releases/latest"><img alt="最新正式版" src="https://img.shields.io/github/v/release/roy2651/bTV?label=Release&amp;color=7455e3"></a>
+  <a href="https://github.com/roy2651/bTV/releases"><img alt="下载量" src="https://img.shields.io/github/downloads/roy2651/bTV/total?color=257963"></a>
+  <a href="https://github.com/roy2651/bTV/actions/workflows/android.yml"><img alt="Android 构建" src="https://github.com/roy2651/bTV/actions/workflows/android.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-61598d"></a>
+</p>
+
+<p align="center">
+  <strong><a href="https://github.com/roy2651/bTV/releases/latest">下载 APK</a></strong>　·　
+  <a href="https://roy2651.github.io/projects/btv.html">项目主页</a>　·　
+  <a href="#安装">安装</a>　·　
+  <a href="#遥控器">遥控器</a>　·　
+  <a href="https://roy2651.github.io/articles/btv.html">开发笔记</a>
+</p>
+
+**bTV** 是面向 Android 电视、投影仪和电视盒子的第三方哔哩哔哩客户端。用遥控器挑视频、追番、看关注的直播，电视直接播放。支持弹幕、倍速、评论、多账号和手机辅助输入。
+
+## 界面预览
+
+| 首页推荐 · 上键换一批 | 直播选台 · 关注与分区 |
+| --- | --- |
+| ![首页焦点与封面统计](docs/brand/home.jpg) | ![直播分区和房间号入口](docs/brand/live.jpg) |
+| **直播播放 · 回到实时** | **搜索 · T9 与全键盘** |
+| ![直播控制栏](docs/brand/player.jpg) | ![搜索键盘](docs/brand/search.jpg) |
+
+截图来自 Android TV 模拟器，封面及视频内容归相应权利人所有。
 
 ## 安装
+
+在 [最新正式版](https://github.com/roy2651/bTV/releases/latest) 的 **Assets** 中下载 `bTV-v版本号.apk`，例如 `bTV-v2.0.0.apk`。同页提供校验文件 `SHA256SUMS` 和对应源码。
+
+> **从 1.0 测试包升级**　2.0 开始使用独立的长期正式签名。如果系统提示签名冲突，请先确认能重新登录，再卸载旧版安装。卸载会移除本机设置和账号会话。之后使用同一签名的版本可覆盖升级。
 
 1. 将签名版 bTV APK 复制到 U 盘，接入雷鸟电视、坚果 N1S 4K 或其他支持安装 APK 的安卓设备。
 2. 通过设备的文件管理器打开 APK。若系统提示，请在确认文件来源后只授权本次使用的安装工具。个别固件限制第三方安装，菜单名称及许可范围以实际系统为准。
@@ -21,67 +52,39 @@
 - **侧栏**　上下选择栏目，停留约 0.3 秒可预览。按右键直接进入内容，无需先按确定。普通网格的第一列按左键回到对应栏目。打开播放器或详情后，按返回键逐层退出。
 - **翻页**　在推荐、热门、搜索结果、直播等列表中持续按下，接近底部时自动加载下一页。加载失败时，移到最后一行再按下，选中提示后按确定重试。排行榜和稍后观看显示接口返回的整份列表。
 - **首页**　在推荐视频第一行按 ↑ 选中右上角「换一批」，按确定获取下一批。可连续按确定，按 ↓ 进入视频，按 ← 回到「推荐」标签。左右选择热门、番剧或影视后按确定打开。再次确认当前栏目也可刷新。
-- **焦点**　顶部的短下划线标记当前栏目，紫色高亮跟随遥控器焦点。
+- **焦点**　顶部的短下划线标记当前栏目，浅紫色描边标记当前视频，播放量和弹幕数在封面左下角，时长在右下角。
 - **搜索**　可用 T9、全键盘、系统输入法或热词，结果支持视频、番剧、影视、直播和用户分类。
 - **关注**　登录后查看关注的 UP 主与投稿动态。**我的** 可查看历史、收藏夹及稍后观看等内容。
 - **账号**　用手机哔哩哔哩 App 扫码并确认。已登录后选择账号头像 → 切换账号 → 添加新账号。再次进入该菜单即可切换。会话失效需重新扫码。家庭共用设备上的其他人也能切换到已保存账号。
-- **点播**　播放时按下方向键呼出控制栏，选择对话气泡看评论，选择“弹”切换弹幕。控制栏隐藏时左右键快进、快退。
+- **点播**　播放时按下方向键呼出控制栏，选择对话气泡看评论，选择弹幕按钮切换弹幕。控制栏隐藏时左右键快进、快退。
 - **找直播**　登录后进入直播默认显示「我的关注」，只列出正在开播的 UP 主。连续查完 3 页都没有开播房间时，如果还有更多关注，按页面提示继续查找。未登录时默认显示「推荐」。在第一行按上键可切换分区，选中当前分区再按确定可刷新。也可以选「输入房间号」直接进入直播间。
-- **看直播**　按确定暂停或继续。暂停后继续播放可能有延迟，按下键呼出控制栏，选择「回到实时」追上当前进度。卡顿或线路异常时选「刷新直播」重新连接。用菜单键或齿轮切换画质。
+- **看直播**　按确定暂停或继续。暂停后继续播放可能有延迟，按下键呼出控制栏，选择「回到实时」追上当前进度。卡顿或线路异常时选「刷新直播」重新连接。用菜单键或选中当前画质按钮切换画质。
 - **设置**　在通用设置里可将默认启动页面改成直播。投屏接收默认关闭。设备不支持当前流时可降低画质或切换编码。部分旧系统仅能播放硬件支持的内容。
 
 本机账号会话使用应用私有存储，已关闭系统备份并排除偏好设置迁移。请只在可信设备上登录。转让设备前移除所有账号并清空应用数据。请勿提交会话数据、日志或签名文件。
 
-## 构建与调试
+## 常见问题
 
-使用 Android Studio 打开工程根目录，Gradle JDK 选 17，Gradle 使用项目 Wrapper。采用 Android Gradle Plugin 8.6.0、Gradle 8.7、Kotlin 2.0.21 和 Android SDK Platform 35。compileSdk / targetSdk 为 35，minSdk 为 21。Android Studio 中修改构建版本后执行 Sync Project with Gradle Files。
+**如何更新？** 在「设置 → 通用 → 检查更新」手动查询 GitHub 正式版。发现新版后，可在电视上查看变更并用手机扫码打开下载页。也可在电脑上下载后用 U 盘安装。
 
-### macOS
+**播放黑屏或卡顿怎么办？** 先切换到较低画质。点播可在播放设置里选择 AVC，直播可尝试「刷新直播」。画质受账号、片源、网络和设备解码能力影响。
 
-在 Mac 的本地磁盘解压工程，用 Android Studio 打开包含 `settings.gradle.kts` 的目录。首次同步需要联网下载依赖。Android Studio 会按本机 SDK 的位置生成 `local.properties`。
+**找不到关注的直播怎么办？** 先在「账号」确认登录状态。列表只显示正在开播的房间，关注人数较多时可按提示继续查找。
 
-在项目根目录运行以下命令。示例假设已安装 JDK 17，并使用默认的 Android SDK 路径。
+反馈问题时请在 [Issues](https://github.com/roy2651/bTV/issues) 写明版本、设备型号、Android 版本和重现步骤。请遮挡登录二维码、账号标识和私密信息。
 
-```bash
-export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
-export ANDROID_HOME="$HOME/Library/Android/sdk"
-chmod +x gradlew scripts/verify.sh
-./gradlew testDebugUnitTest assembleDebug
-```
+## 构建与发布
 
-运行 `./scripts/verify.sh` 可进一步检查源码、运行测试和 Android Lint，并构建安装版。直接从 Windows 复制时，请保留隐藏的点文件，并让 Mac 重新生成 IDE 配置和构建缓存。
-
-### Windows
-
-以下 PowerShell 示例使用 Android Studio 自带 JBR 17 的默认安装位置。
-
-```powershell
-$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
-.\gradlew.bat testDebugUnitTest lintDebug assembleDebug assembleRelease
-```
-
-### 构建产物
-
-| 类型 | 包名 | 产物 |
-| --- | --- | --- |
-| 调试 | io.github.roy2651.btv.debug | app/build/outputs/apk/debug/app-debug.apk |
-| 安装版 | io.github.roy2651.btv | app/build/outputs/apk/release/app-release.apk |
-
-两种包可并存，应用数据相互独立。当前开发机的正式签名文件保存在项目根目录的 `signing/`，该目录已被 Git 忽略。请离线备份整个目录，用同一签名升级。其他电脑构建时如未配置 `signing/keystore.properties` 会使用调试签名，无法直接覆盖本机签名的版本。配置项为 storeFile、storePassword、keyAlias、keyPassword，storeFile 按 app 模块的相对路径解析。不要在公开仓库或安装包中包含密钥。
-
-## Git 与首次提交
-
-Mac 迁移包内已初始化空的 `main` 分支，`origin` 指向 `git@github.com:roy2651/bTV.git`。在新目录解压后运行 `git status -sb` 和 `git remote -v` 确认分支和远端。首次提交前显示大量未跟踪文件是正常的。如果使用纯源码包，需先确认目录没有现有仓库，再初始化 Git 或将源码复制到已克隆的空仓库中。
-
-准备好后，可在 Mac 本地执行以下命令。提交前检查暂存列表，确保包含 `gradle/wrapper/gradle-wrapper.jar`，并确认没有签名文件、密钥、个人配置和构建产物。
+使用 JDK 17、Android SDK 35 和项目自带的 Gradle Wrapper。先在 Android Studio 配置 SDK，或设置 `ANDROID_HOME`。
 
 ```bash
-git add -- .
-git diff --cached --stat
-git ls-files --stage gradlew scripts/verify.sh
+./gradlew assembleDebug
+./scripts/verify.sh
 ```
 
-两个脚本的文件模式应为 `100755`。如果显示 `100644`，执行 `git update-index --chmod=+x gradlew scripts/verify.sh`。检查完成后可执行 `git commit -m "首次提交 bTV Android 电视客户端"`。提交保存在本地，上传时机由你决定。
+- **测试包** 位于 `app/build/outputs/apk/debug/app-debug.apk`，包名为 `io.github.roy2651.btv.debug`，与正式版独立。不同机器或云端构建的调试签名可能不同。
+- **正式包** 使用 `io.github.roy2651.btv`。验证脚本运行单元测试、Lint 和 R8。没有私有签名配置时只生成 `app-release-unsigned.apk`。本地签名配置为 `signing/keystore.properties`，包含 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`。路径按 app 模块解析。请妥善备份密钥并保持私密。
+- **GitHub Actions** 对 PR 运行验证。推送 main 或手动运行 [Android 工作流](https://github.com/roy2651/bTV/actions/workflows/android.yml) 后，可在 Artifacts 下载测试包。版本标签与应用版本一致时，独立发布任务使用受限的 release 环境签名，核对证书后发布 APK、源码和 SHA-256 校验文件。
 
 ## 来源和维护
 
