@@ -18,21 +18,13 @@ import tv.bbll.revive.util.dp
 internal class GridPaging(private val grid: GridFocusRecyclerView, private val next: () -> Unit) {
     private var browseHint: TextView? = null
 
-    fun useSpaceForShelf(hasShelf: Boolean) {
-        val hint = browseHint ?: return
-        hint.visibility = if (hasShelf) View.GONE else View.VISIBLE
-        val margin = if (hasShelf) 0 else grid.context.dp(43f)
-        grid.layoutParams = (grid.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = margin }
-        updateVisibility()
-    }
-
     fun showBrowseHint() {
         val parent = grid.parent as? FrameLayout ?: return
         val height = grid.context.dp(43f)
         grid.layoutParams = (grid.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = height }
         browseHint = TextView(grid.context).apply {
             gravity = Gravity.CENTER
-            text = "﹀  继续向下浏览"
+            text = "﹀  向下加载更多"
             textSize = 13f
             setTextColor(tv.bbll.revive.util.ThemePalette.textHintColor)
             visibility = View.GONE

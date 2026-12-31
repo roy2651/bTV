@@ -23,13 +23,16 @@ class MeFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
 
     private val appState: AppState by inject()
 
-    private val tabs = listOf(
-        "历史" to VideoFeedFragment.FeedType.HISTORY,
-        "收藏" to VideoFeedFragment.FeedType.FAVORITE,
-        "追番" to VideoFeedFragment.FeedType.FOLLOWING_BANGUMI,
-        "追剧" to VideoFeedFragment.FeedType.FOLLOWING_CINEMA,
-        "稍后观看" to VideoFeedFragment.FeedType.LATER_WATCH
-    )
+    private val tabs by lazy {
+        val history = "历史" to VideoFeedFragment.FeedType.HISTORY
+        if (appState.userMid <= 0) listOf(history) else listOf(
+            history,
+            "收藏" to VideoFeedFragment.FeedType.FAVORITE,
+            "追番" to VideoFeedFragment.FeedType.FOLLOWING_BANGUMI,
+            "追剧" to VideoFeedFragment.FeedType.FOLLOWING_CINEMA,
+            "稍后观看" to VideoFeedFragment.FeedType.LATER_WATCH
+        )
+    }
 
     private val registeredFragments = SparseArray<VideoFeedFragment>()
 

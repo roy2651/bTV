@@ -31,7 +31,8 @@ internal data class VodDevice(
     val dolbyVision: Boolean,
     val hdr: Boolean,
     val videoSupport: (DashMediaModel) -> VideoSupport,
-    val audioSupport: (AudioKind) -> Boolean
+    val audioSupport: (AudioKind) -> Boolean,
+    val profile: DecoderProfile = DecoderProfile.STANDARD
 ) {
     // DASH returns the whole catalog. Single-URL sources negotiate one quality with the server.
     val requestQuality get() = when {
@@ -86,7 +87,13 @@ internal object StreamSelector {
             // Prefer native detail. A decodable larger stream is still available manually.
             available.filter { it.longEdge() <= device.displayWidth }.ifEmpty { available }
         }
-        val video = candidates.maxWithOrNull(
+        // Some TV SoCs expose system software decoders for 4K/8K that cannot
+        // sustain playback. Only automatic mode may prefer a lower hardware tier.
+        val stable = if (choice.quality == null && device.profile != DecoderProfile.STANDARD) {
+            candidates.filter { support[it] == VideoSupport.HARDWARE || it.longEdge() <= 1920 }
+                .ifEmpty { candidates }
+        } else candidates
+        val video = stable.maxWithOrNull(
             compareBy<DashMediaModel> { it.longEdge() }
                 .thenBy { it.id }
                 .thenBy { support[it] }
@@ -105,21 +112,30 @@ internal object StreamSelector {
         if (selected?.video == null) return emptyList()
         val audio = selected.audioTracks.firstOrNull { it.kind == AudioKind.AAC && it.supported } ?: selected.audio
         return info.playableVideos().asSequence()
-            .filter { it.id <= selected.quality && matchesCodec(it, "AVC") && device.supportsRange(it.id) }
-            .filter { device.videoSupport(it) != VideoSupport.NONE }
-            .sortedByDescending { it.id }
-            .distinctBy { it.id }
+            .filter { it.id <= selected.quality && device.supportsRange(it.id) }
+            .filter {
+                if (matchesCodec(it, "AVC")) device.videoSupport(it) != VideoSupport.NONE
+                else device.profile != DecoderProfile.STANDARD && matchesCodec(it, "HEVC") &&
+                    device.videoSupport(it) == VideoSupport.HARDWARE
+            }
+            .sortedWith(compareByDescending<DashMediaModel> { it.id }.thenByDescending { matchesCodec(it, "AVC") })
+            .distinctBy { it.id to matchesCodec(it, "AVC") }
             .map { selected.copy(video = it, quality = it.id, audio = audio) }.toList()
+    }
+
+    fun aacFallback(current: VodStreams): VodStreams? {
+        val track = current.audioTracks.firstOrNull { it.supported && it.kind == AudioKind.AAC }
+        if (track == null || current.audio == null || current.audio.kind == AudioKind.AAC) return null
+        return current.copy(audio = track)
     }
 
     fun fallback(current: VodStreams, options: List<VodStreams>): VodStreams? {
         val video = current.video ?: return null
         val compatible = options.firstOrNull {
             it.quality <= current.quality && it.video != null && it.video.longEdge() <= video.longEdge() &&
-                (it.video != video || it.audio?.id != current.audio?.id)
+                it.video != video
         }
-        val aac = current.audioTracks.firstOrNull { it.supported && it.kind == AudioKind.AAC }
-        return compatible ?: aac?.takeIf { it.id != current.audio?.id }?.let { current.copy(audio = it) }
+        return compatible ?: aacFallback(current)
     }
 
     private fun DashMediaModel.longEdge(): Int = maxOf(width, height).takeIf { it > 0 } ?: when (id) {

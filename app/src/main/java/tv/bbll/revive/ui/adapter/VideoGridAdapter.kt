@@ -198,6 +198,7 @@ class VideoGridAdapter(
     }
 
     override fun onViewRecycled(holder: VH) {
+        Glide.with(holder.image.context.applicationContext).clear(holder.image)
         holder.cover.animate().cancel()
         holder.cover.scaleX = 1f
         holder.cover.scaleY = 1f
@@ -211,8 +212,15 @@ class VideoGridAdapter(
         val cover: View = itemView.findViewById(R.id.tv_cover)
         init {
             clickView.setOnFocusChangeListener { _, focused ->
+                // Draw the focus ring immediately. Skip transient zooms when holding the D-pad.
+                cover.animate().cancel()
                 val scale = if (focused) 1.025f else 1f
-                cover.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
+                if (cover.scaleX != scale) {
+                    cover.animate().scaleX(scale).scaleY(scale)
+                        .setStartDelay(if (focused) 45L else 0L)
+                        .setDuration(if (focused) 100L else 70L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                }
             }
         }
         val bar: android.widget.ProgressBar = itemView.findViewById(R.id.progressBar)

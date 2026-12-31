@@ -62,7 +62,8 @@ class UserProfileDialog(
     private val onSwitchAccount: (() -> Unit)? = null,
     private val onSignedOut: (() -> Unit)? = null,
     private val onFollowChanged: ((Boolean) -> Unit)? = null,
-    private val defaultToDynamics: Boolean = false
+    private val defaultToDynamics: Boolean = false,
+    defaultToCollections: Boolean = false
 ) : Dialog(context) {
 
     private enum class Tab { VIDEOS, DYNAMICS, COLLECTIONS }
@@ -70,7 +71,11 @@ class UserProfileDialog(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private var activeTab: Tab = if (defaultToDynamics) Tab.DYNAMICS else Tab.VIDEOS
+    private var activeTab = when {
+        defaultToCollections -> Tab.COLLECTIONS
+        defaultToDynamics -> Tab.DYNAMICS
+        else -> Tab.VIDEOS
+    }
     private var currentSizeMode: SizeMode? = null
 
     private lateinit var headerController: ProfileHeaderController
@@ -173,13 +178,15 @@ class UserProfileDialog(
         updateTabStyles(focusColor, activeColor)
 
         headerController.loadProfileInfo()
-        if (activeTab == Tab.DYNAMICS) {
-            dynamicsTab.load(append = false)
-        } else {
-            videosTab.load(append = false)
+        when (activeTab) {
+            Tab.COLLECTIONS -> collectionsTab.onTabSelected()
+            Tab.DYNAMICS -> dynamicsTab.load(append = false)
+            Tab.VIDEOS -> videosTab.load(append = false)
         }
 
-        if (isSelf) {
+        if (activeTab == Tab.COLLECTIONS) {
+            tabCollections.requestFocus()
+        } else if (isSelf) {
             (headerController.btnFollowing ?: tabVideos).requestFocus()
         } else if (activeTab == Tab.DYNAMICS) {
             tabDynamics.requestFocus()
@@ -551,7 +558,10 @@ class UserProfileDialog(
     }
 
     private fun switchTab(tab: Tab, focusColor: Int, activeColor: Int) {
-        if (activeTab == tab) return
+        if (activeTab == tab) {
+            if (tab == Tab.COLLECTIONS) collectionsTab.onTabSelected()
+            return
+        }
         activeTab = tab
         focusCoordinator.resetForTabSwitch()
         updateTabStyles(focusColor, activeColor)

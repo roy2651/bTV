@@ -11,6 +11,12 @@ import com.google.gson.annotations.SerializedName;
 /* JADX INFO: loaded from: classes.dex */
 public final class VideoModel implements Serializable {
 
+    @SerializedName("tname_v2")
+    public String category;
+
+    @SerializedName("tname")
+    public String subcategory;
+
     @SerializedName("dimension")
     public com.google.gson.JsonObject dimension;
 

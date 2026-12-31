@@ -30,7 +30,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -129,6 +128,7 @@ class VideoPlayerFragment : Fragment() {
     private var currentPlayInfo: PlayInfoModel? = null
     private var currentStreams: VodStreams? = null
     private var health = PlaybackHealth()
+    private lateinit var output: DisplayOutput
     private val order = LineOrder()
     private val adaptive = AdaptiveQuality()
     private var ladder: List<VodStreams> = emptyList()
@@ -343,12 +343,23 @@ class VideoPlayerFragment : Fragment() {
     }
 
     private fun initPlayer() {
-        val renderers = DefaultRenderersFactory(requireContext())
+        val deviceName = listOf(android.os.Build.MANUFACTURER, android.os.Build.BRAND,
+            android.os.Build.MODEL).joinToString(" ")
+        val profile = DecoderProfile.resolve(appPrefs.decoderProfile, deviceName)
+        output = DisplayOutput(requireActivity().window, playerView.surfaceView, viewLifecycleOwner.lifecycleScope,
+            OutputState().also { it.delayMs = appPrefs.audioDelayMs }).also { it.profile = profile }
+        val renderers = TvRenderersFactory(requireContext(), output.state)
+            .apply {
+                // Conservative queueing path for projector firmware with unreliable async codec callbacks.
+                if (profile == DecoderProfile.PROJECTOR) forceDisableMediaCodecAsynchronousQueueing()
+            }
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector { mime, secure, tunneling ->
                 val available = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
                 if (preferSoftwareVideo && mime.startsWith("video/")) {
                     available.sortedByDescending { it.softwareOnly }
+                } else if (profile != DecoderProfile.STANDARD && mime.startsWith("video/")) {
+                    available.sortedByDescending { it.hardwareAccelerated }
                 } else available
             }
         val legacyCodec = android.os.Build.VERSION.SDK_INT <= 22
@@ -371,6 +382,7 @@ class VideoPlayerFragment : Fragment() {
             .build()
         exoPlayer = player
         playerView.player = player
+        output.configure(player, if (isLive) OutputPolicy.OFF else appPrefs.refreshMode)
         health = PlaybackHealth()
         player.addAnalyticsListener(health)
         player.addListener(object : Player.Listener {
@@ -395,6 +407,13 @@ class VideoPlayerFragment : Fragment() {
                     player.prepare()
                     return
                 }
+                val audioFailure = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
+                    (decodeError && (error as? androidx.media3.exoplayer.ExoPlaybackException)
+                        ?.rendererFormat?.sampleMimeType?.startsWith("audio/") == true)
+                if (!isLive && audioFailure && recoverAudio()) return
+                if (decodeError && !isLive && profile != DecoderProfile.STANDARD &&
+                    recoverVod(decode = true)) return
                 if (decodeError && !preferSoftwareVideo) {
                     // Retry only once. Media3 retains the position and rebuilds the codec on prepare.
                     preferSoftwareVideo = true
@@ -504,6 +523,10 @@ class VideoPlayerFragment : Fragment() {
                 override fun getLiveQuality(): Int = liveQuality
                 override fun getAvailableLiveQualities() = availableLiveQualities
                 override fun onLiveQualitySelected(qn: Int) = selectLiveQuality(qn)
+                override fun onSyncChanged(delayMs: Int) { output.state.delayMs = delayMs }
+                override fun onRefreshChanged(mode: Int) {
+                    exoPlayer?.let { output.configure(it, mode) }
+                }
                 override fun getSelectedSpeed(): Float = selectedSpeed
                 override fun onSpeedSelected(speed: Float) {
                     applyPlaybackSpeed(speed, refreshDanmakuConfig = false)
@@ -1021,6 +1044,7 @@ class VideoPlayerFragment : Fragment() {
         val context = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             val device = withContext(Dispatchers.Default) { VodDeviceDetector.detect(context) }
+                .copy(profile = output.profile)
             if (playback.pending !== request) return@launch
             if (request.media.epId > 0L) loadPgcPlayUrl(request, device)
             else loadVideoPlayUrl(request, device)
@@ -1187,10 +1211,11 @@ class VideoPlayerFragment : Fragment() {
 
     private fun updateReport(p: ExoPlayer) {
         debugText.text = health.report(p, isLive, currentStreams, if (isLive) liveIndex else routeIndex,
-            if (isLive) liveSources.size else routes.size)
+            if (isLive) liveSources.size else routes.size) + "\n" + output.report()
     }
 
     private fun monitorPlayer(p: ExoPlayer, now: Long) {
+        output.match(p, currentStreams?.video?.frame_rate, isLive)
         if (debugContainer.visibility == View.VISIBLE) updateReport(p)
         if (isLive || backgrounded || boosting || playback.pending != null || p.playerError != null || !p.playWhenReady ||
             pendingSeekTargetMs >= 0 || p.playbackState == Player.STATE_ENDED ||
@@ -1208,6 +1233,18 @@ class VideoPlayerFragment : Fragment() {
         val target = ladder.getOrNull(index + change) ?: return
         val reload = playback.reload() ?: return
         applyVodSource(reload, info, target)
+    }
+
+    private fun recoverAudio(): Boolean {
+        if (playback.pending != null) return false
+        val info = currentPlayInfo ?: return false
+        val fallback = StreamSelector.aacFallback(currentStreams ?: return false) ?: return false
+        val request = playback.reload(playback.currentChoice.copy(audioId = fallback.audio?.id)) ?: return false
+        // Do not let an adaptive video change bring back the failed sound track.
+        ladder = ladder.map { it.copy(audio = fallback.audio) }
+        Toast.makeText(requireContext(), "当前音轨输出失败，已切换到 AAC", Toast.LENGTH_SHORT).show()
+        applyVodSource(request, info, fallback)
+        return true
     }
 
     private fun recoverVod(decode: Boolean): Boolean {
@@ -1259,6 +1296,7 @@ class VideoPlayerFragment : Fragment() {
             (previous.aid != request.media.aid || previous.bvid != request.media.bvid || previous.epId != request.media.epId)
         suspendShortcuts()
         if (!request.isReload) {
+            if (previous != null && previous.cid != request.media.cid) output.restore()
             prompts?.reset()
             savePosition()
         }
@@ -1633,6 +1671,7 @@ class VideoPlayerFragment : Fragment() {
     }
 
     override fun onStop() {
+        output.restore()
         handler.removeCallbacks(bottomBarTicker)
         handler.removeCallbacks(heartbeatTicker)
         handler.removeCallbacks(commitSeekRunnable)
@@ -1668,6 +1707,7 @@ class VideoPlayerFragment : Fragment() {
         savePosition()
         suspendShortcuts()
         view?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(windowFocusListener)
+        output.restore()
         playerView.player = null
         super.onDestroyView()
         liveRequest?.cancel()

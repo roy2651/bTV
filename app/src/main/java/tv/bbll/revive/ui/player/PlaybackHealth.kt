@@ -120,10 +120,9 @@ internal class PlaybackHealth : AnalyticsListener, TransferListener {
     fun report(p: ExoPlayer, live: Boolean, streams: VodStreams?, index: Int, total: Int): String {
         val v = p.videoFormat
         val a = p.audioFormat
-        val parts = streams?.video?.frame_rate.orEmpty().split("/")
-        val sourceFps = (parts.first().toDoubleOrNull() ?: 0.0) / (parts.getOrNull(1)?.toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0)
-        val fps = v?.frameRate?.takeIf { it > 0 }?.let { number(it.toDouble()) }
-            ?: sourceFps.takeIf { it > 0 }?.let(::number) ?: "—"
+        val sourceFps = v?.frameRate?.takeIf { it in 10f..240f }
+            ?: OutputPolicy.frameRate(streams?.video?.frame_rate)
+        val fps = sourceFps?.let { String.format(Locale.ROOT, "%.3f", it).trimEnd('0').trimEnd('.') } ?: "—"
         val hdr = when {
             v?.sampleMimeType == "video/dolby-vision" -> "杜比视界"
             v?.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR PQ"
@@ -138,7 +137,7 @@ internal class PlaybackHealth : AnalyticsListener, TransferListener {
         val offset = p.currentLiveOffset
         val latency = if (offset >= 0) "距直播点 ${number(offset / 1000.0)} 秒" else "直播延迟未知"
         return listOf(
-            "$size   $fps fps   $hdr",
+            "片源  $size   $fps fps   $hdr",
             "视频  ${codec(v)}   ${rate(bits.toLong())}", video.ifBlank { "—" },
             "音频  ${codec(a)}   " + if (sound > 0) "${sound / 1000} kbps" else "—", audio.ifBlank { "—" },
             "估算带宽 ${rate(bandwidth)}   $line",

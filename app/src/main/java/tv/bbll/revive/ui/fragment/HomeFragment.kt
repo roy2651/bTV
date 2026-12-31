@@ -21,14 +21,6 @@ class HomeFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
     private val networkManager: NetworkManager by inject()
     private val savedLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
 
-    private val tabs = listOf(
-        "推荐" to VideoFeedFragment.FeedType.RECOMMEND,
-        "热门" to VideoFeedFragment.FeedType.HOT,
-        "番剧" to VideoFeedFragment.FeedType.BANGUMI,
-        "影视" to VideoFeedFragment.FeedType.CINEMA,
-        "超高清" to VideoFeedFragment.FeedType.UHD
-    )
-
     private val registeredFragments = SparseArray<Fragment>()
 
     override fun onCreateView(
@@ -68,7 +60,8 @@ class HomeFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
         viewPager.offscreenPageLimit = 2
         tabLayout.setupWithViewPager(viewPager)
         val tabRow = tabLayout.getChildAt(0) as? ViewGroup
-        for (index in listOf(2, 3)) {
+        for ((index, tab) in tabs.withIndex()) {
+            if (tab.second != VideoFeedFragment.FeedType.BANGUMI && tab.second != VideoFeedFragment.FeedType.CINEMA) continue
             tabRow?.getChildAt(index)?.setOnLongClickListener {
                 showSavedSeries(savedLauncher)
                 true
@@ -111,7 +104,18 @@ class HomeFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
     }
 
     companion object {
+        private val tabs = listOf(
+            "推荐" to VideoFeedFragment.FeedType.RECOMMEND,
+            "兴趣" to VideoFeedFragment.FeedType.INTEREST,
+            "热门" to VideoFeedFragment.FeedType.HOT,
+            "番剧" to VideoFeedFragment.FeedType.BANGUMI,
+            "影视" to VideoFeedFragment.FeedType.CINEMA,
+            "超高清" to VideoFeedFragment.FeedType.UHD
+        )
+
         private const val ARG_INITIAL_TAB = "initial_tab"
+
+        fun startAt(name: String) = newInstance(tabs.indexOfFirst { it.first == name }.coerceAtLeast(0))
 
         fun newInstance(initialTab: Int = 0): HomeFragment = HomeFragment().apply {
             arguments = Bundle().apply { putInt(ARG_INITIAL_TAB, initialTab) }

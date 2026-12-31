@@ -70,6 +70,19 @@ class AppPreferences(private val context: Context) {
         get() = PrefUtil.getBoolean(context, KEY_SHOW_SEEK_BUTTONS, false)
         set(value) = PrefUtil.putBoolean(context, KEY_SHOW_SEEK_BUTTONS, value)
 
+    // These describe the TV and audio path, independent of the signed-in account.
+    var audioDelayMs: Int
+        get() = PrefUtil.getInt(context, "audioDelayMs", 0).coerceIn(-500, 500)
+        set(value) = PrefUtil.putInt(context, "audioDelayMs", value.coerceIn(-500, 500))
+
+    var refreshMode: Int
+        get() = PrefUtil.getInt(context, "refreshMode", 1).coerceIn(0, 2)
+        set(value) = PrefUtil.putInt(context, "refreshMode", value.coerceIn(0, 2))
+
+    var decoderProfile: Int
+        get() = PrefUtil.getInt(context, "decoderProfile", 0).coerceIn(0, 3)
+        set(value) = PrefUtil.putInt(context, "decoderProfile", value.coerceIn(0, 3))
+
     var videoCodec: String
         get() = PrefUtil.getString(context, KEY_VIDEO_CODEC, "AVC")
         set(value) = PrefUtil.putString(context, KEY_VIDEO_CODEC, value)

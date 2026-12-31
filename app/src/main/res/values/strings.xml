@@ -15,7 +15,7 @@ https://github.com/roy2651/bTV"</string>
     <string name="close">关闭</string>
     <string name="collection">收藏</string>
     <string name="common_setting">通用设置</string>
-    <string name="debug_info">调试信息</string>
+    <string name="debug_info">播放诊断</string>
     <string name="device_info">设备信息</string>
     <string name="dm_setting">弹幕设置</string>
     <string name="dm_switch">弹幕开关</string>

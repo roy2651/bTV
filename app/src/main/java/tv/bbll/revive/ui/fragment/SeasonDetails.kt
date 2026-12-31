@@ -58,7 +58,8 @@ internal fun Fragment.showSeason(act: MainActivity, show: EpisodesDetailModel, r
     val panel = TvDialogs.createPanel(act)
     val row = LinearLayout(act)
     val poster = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    Glide.with(this).load(show.cover?.let { if (it.startsWith("//")) "https:$it" else it }).into(poster)
+    val coverUrl = tv.bbll.revive.util.ImageUrlUtils.normalizeHttps(show.cover)
+    Glide.with(this).load(coverUrl).into(poster)
     row.addView(poster, LinearLayout.LayoutParams(act.dp(153f), act.dp(218f)))
     val info = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
     row.addView(info, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = act.dp(22f) })
@@ -162,6 +163,13 @@ internal fun Fragment.showSeason(act: MainActivity, show: EpisodesDetailModel, r
         isFocusable = false
         addView(buttons)
     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = act.dp(18f) })
-    TvDialogs.showWithWidthRatio(dialog, panel, .9f)
+    val backdrop = DetailBackdrop(act).apply {
+        background = panel.background
+        clipToOutline = true
+        panel.background = null
+        addView(panel, android.widget.FrameLayout.LayoutParams(-1, -2))
+        load(coverUrl)
+    }
+    TvDialogs.showWithWidthRatio(dialog, backdrop, .9f)
     buttons.getChildAt(0)?.requestFocus()
 }

@@ -31,6 +31,9 @@ class ProfileCollectionAdapter(
 
     private val items = mutableListOf<BiliExtApi.CollectionEntry>()
 
+    fun positionOf(entry: BiliExtApi.CollectionEntry) =
+        items.indexOfFirst { it.id == entry.id && it.isSeason == entry.isSeason }
+
     fun submit(newItems: List<BiliExtApi.CollectionEntry>, append: Boolean) {
         if (!append) {
             items.clear()
@@ -149,6 +152,7 @@ class ProfileCollectionAdapter(
                 .centerCrop()
                 .into(holder.cover)
         } else {
+            Glide.with(holder.cover).clear(holder.cover)
             holder.cover.setImageResource(R.drawable.video_placeholder_bg)
         }
         holder.card.background = if (holder.card.hasFocus()) holder.focusedBg else holder.normalBg

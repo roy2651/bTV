@@ -38,7 +38,7 @@ import tv.bbll.revive.ui.view.RefreshSpinnerOverlay
 class VideoFeedFragment : Fragment() {
 
     enum class FeedType {
-        UHD, RECOMMEND, HOT, BANGUMI, CINEMA, RANKING, HISTORY, FAVORITE, FOLLOWING_BANGUMI, FOLLOWING_CINEMA, LATER_WATCH
+        UHD, RECOMMEND, INTEREST, HOT, BANGUMI, CINEMA, RANKING, HISTORY, FAVORITE, FOLLOWING_BANGUMI, FOLLOWING_CINEMA, LATER_WATCH
     }
 
     private val networkManager: NetworkManager by inject()
@@ -47,6 +47,9 @@ class VideoFeedFragment : Fragment() {
     private val appState: AppState by inject()
     private val library: tv.bbll.revive.data.WatchLibrary by inject()
     private var strip: FeedStrip? = null
+    private var interests: InterestStrip? = null
+    private var usePopular = false
+    private var popularPage: PageRequests.Request? = null
     private lateinit var recyclerView: GridFocusRecyclerView
     private lateinit var paging: GridPaging
     private lateinit var adapter: VideoGridAdapter
@@ -54,6 +57,7 @@ class VideoFeedFragment : Fragment() {
     private var feedType: FeedType = FeedType.RECOMMEND
     private var zoneRid: Int = 0
     private val pages = PageRequests()
+    private var localHistory = false
     private var historyViewAt = 0L
     private val seenHistoryKeys = HashSet<FeedEntryId>()
     private var removals = FeedRemovals()
@@ -66,8 +70,9 @@ class VideoFeedFragment : Fragment() {
     private var spec = "全部"
     private var verifiedOnly = false
     private var verifying = 0
-    private var uhdInitialized = false
+    private var feedInitialized = false
     private var filteredPages = 0
+    private val loadNextPage: () -> Unit = { loadData(append = true) }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -97,15 +102,13 @@ class VideoFeedFragment : Fragment() {
         recyclerView.layoutManager = grid
         recyclerView.setHasFixedSize(true)
         recyclerView.setItemViewCacheSize(16)
-        paging = GridPaging(recyclerView) { loadData(append = true) }
+        paging = GridPaging(recyclerView, loadNextPage)
         if (feedType == FeedType.RECOMMEND && parentFragment is HomeFragment) {
             paging.showBrowseHint()
-            strip = FeedStrip(recyclerView) {
+            recyclerView.onTopEdgeEscape = {
                 parentFragment?.view?.findViewById<View>(R.id.change_batch)?.requestFocus()
+                Unit
             }
-            library.changes.observe(viewLifecycleOwner) { showRecent() }
-            showRecent()
-            library.sync(networkManager) {}
         }
 
         val supportsDelete = feedType == FeedType.HISTORY ||
@@ -118,27 +121,41 @@ class VideoFeedFragment : Fragment() {
             strip = FeedStrip(recyclerView) { focusParentTab() }
             uhdActions()
         }
+        if (feedType == FeedType.INTEREST) {
+            val row = FeedStrip(recyclerView) { focusParentTab() }
+            interests = InterestStrip(this, row, library) {
+                adapter.submitList(emptyList())
+                refresh()
+            }.also { it.show() }
+        }
         if (supportsDelete) strip = FeedStrip(recyclerView) { focusParentTab() }
-        if (feedType == FeedType.HISTORY) historyActions()
+        if (feedType == FeedType.HISTORY) {
+            localHistory = library.owner == 0L
+            historyActions()
+        }
         if (feedType == FeedType.LATER_WATCH) laterActions()
         if (feedType == FeedType.FOLLOWING_CINEMA) {
             strip?.show("", listOf("本机收藏的影视" to { showSavedSeries(pgcLauncher) }))
         }
         adapter = VideoGridAdapter(onLongClick = { item ->
-            videoActions(item, if (feedType == FeedType.RECOMMEND) ::refresh else null,
+            if (feedType == FeedType.HISTORY && localHistory) localHistoryActions(item)
+            else videoActions(item, if (feedType == FeedType.RECOMMEND || interests != null) ::refresh else null,
                 if (supportsDelete) ({ showDeleteConfirmDialog(item) }) else null,
                 if (feedType == FeedType.UHD) ({ verifySource(item) }) else null,
                 foldersChanged = if (feedType == FeedType.FAVORITE) ::refresh else ({}))
         }) { item -> openMediaCard(item, pgcLauncher) }
         recyclerView.adapter = adapter
+        if (feedType == FeedType.HISTORY) library.changes.observe(viewLifecycleOwner) {
+            if (localHistory) loadData(false)
+        }
 
-        if (feedType != FeedType.UHD) loadData(append = false)
+        if (feedType != FeedType.UHD && interests == null) loadData(append = false)
     }
 
     override fun onResume() {
         super.onResume()
-        if (feedType == FeedType.UHD && !uhdInitialized) {
-            uhdInitialized = true
+        if ((feedType == FeedType.UHD || interests != null) && !feedInitialized) {
+            feedInitialized = true
             refresh()
         }
     }
@@ -184,7 +201,17 @@ class VideoFeedFragment : Fragment() {
 
     private fun historyActions() {
         fun update() { historyActions(); refresh() }
-        strip?.show("历史", listOf(
+        val source = if (library.owner == 0L) "登录同步历史" else if (localHistory) "查看云端" else "查看本机"
+        strip?.show(if (localHistory) "本机" else "云端", listOf(
+            source to {
+                if (library.owner == 0L) (activity as? tv.bbll.revive.ui.MainActivity)?.openSignIn()
+                else {
+                    localHistory = !localHistory
+                    adapter.submitList(emptyList())
+                    update()
+                }
+                Unit
+            },
             (if (days == 0) "全部日期" else "近 $days 天") to {
                 val choices = listOf(0, 1, 7, 30, 90)
                 TvDialogs.showOptionList(requireContext(), "观看时间", choices.map { if (it == 0) "不限" else "近 $it 天" },
@@ -193,8 +220,9 @@ class VideoFeedFragment : Fragment() {
             keyword.ifBlank { "搜索标题或 UP 主" } to {
                 TvDialogs.input(requireContext(), "搜索历史", keyword) { keyword = it; update() }
             },
-            "重置" to { days = 0; keyword = ""; update() },
-            "继续查找" to { if (pages.canAppend) loadData(true) else notice("没有更多记录") }
+            "重置" to { days = 0; keyword = ""; update() }
+        ) + if (localHistory) emptyList() else listOf(
+            "继续查找" to { if (pages.canAppend) loadNextPage() else notice("没有更多记录") }
         ))
     }
 
@@ -243,27 +271,20 @@ class VideoFeedFragment : Fragment() {
         }
     }
 
-    private fun showRecent() {
-        val account = library.owner
-        val items = library.shelf()
-        paging.useSpaceForShelf(items.isNotEmpty())
-        strip?.show("继续观看", items.map { entry ->
-            val time = tv.bbll.revive.util.FormatUtils.formatDuration(entry.resume)
-            "▶  $time   ${entry.title}" to { if (library.owner == account) openMediaCard(entry.card(), pgcLauncher) }
-        }, longPress = { i ->
-            val card = items[i].card()
-            val remove = if (card.seasonId > 0) "移除本机整季记录" else "移除本机该视频记录"
-            TvDialogs.showOptionList(requireContext(), card.title, listOf("从头播放", remove), -1) {
-                if (library.owner != account || !isResumed) return@showOptionList
-                if (it == 0) openMediaCard(card.copy(resumeSec = -1), pgcLauncher)
-                else library.forget(card)
-            }
-        })
+    private fun localHistoryActions(card: MediaCardItem): Boolean {
+        val remove = if (card.seasonId > 0) "移除本机整季记录" else "移除本机该视频记录"
+        actions(card.title, listOf(
+            "从头播放" to { openMediaCard(card.copy(resumeSec = -1), pgcLauncher) },
+            remove to { library.forget(card) }
+        ))
+        return true
     }
 
     override fun onDestroyView() {
         verifying++
-        uhdInitialized = false
+        feedInitialized = false
+        interests = null
+        popularPage = null
         strip = null
         pages.reset()
         super.onDestroyView()
@@ -280,10 +301,20 @@ class VideoFeedFragment : Fragment() {
     }
 
     private fun supportsPagination(): Boolean =
-        feedType == FeedType.UHD || feedType == FeedType.RECOMMEND || feedType == FeedType.HOT ||
+        interests != null || feedType == FeedType.UHD || feedType == FeedType.RECOMMEND || feedType == FeedType.HOT ||
             feedType == FeedType.BANGUMI || feedType == FeedType.CINEMA ||
             feedType == FeedType.HISTORY || feedType == FeedType.FAVORITE ||
             feedType == FeedType.FOLLOWING_BANGUMI || feedType == FeedType.FOLLOWING_CINEMA
+
+    private fun loadRanking(zone: Int, success: (List<MediaCardItem>) -> Unit, failed: () -> Unit) {
+        networkManager.getRanking(zone, object : NetResultCallback<BaseResponse<ListDataModel<VideoModel>>> {
+            override fun onResponse(response: BaseResponse<ListDataModel<VideoModel>>?) {
+                if (response?.code != 0 || response.data == null) return failed()
+                success(response.data.list.orEmpty().map { it.toCard() })
+            }
+            override fun onFailure(th: Throwable?) = failed()
+        })
+    }
 
     private fun loadData(append: Boolean) {
         val recommendations = feedType == FeedType.RECOMMEND
@@ -303,21 +334,27 @@ class VideoFeedFragment : Fragment() {
         fun current() = view != null && pages.isCurrent(request) && ownerMid == appState.userMid && client === networkManager.httpClient
         fun onLoaded(cards: List<MediaCardItem>, doAppend: Boolean) {
             if (!current()) return
-            val more = hasMore && (cards.isNotEmpty() || feedType == FeedType.HISTORY || feedType == FeedType.UHD)
+            val more = hasMore && (cards.isNotEmpty() || feedType == FeedType.HISTORY || feedType == FeedType.UHD || usePopular)
             if (!pages.accept(request, more) || view == null) return
             if (!doAppend) displayedMid = ownerMid
-            val visible = if (recommendations) cards.personalized(library.rules()) else cards
-            adapter.submitList(removals.visibleItems(visible), doAppend)
-            if (visible.isEmpty() && more && ++filteredPages <= 3) {
+            val visible = if (recommendations || interests != null) cards.personalized(library.rules()) else cards
+            val incoming = if (usePopular && doAppend) {
+                val previous = adapter.snapshot().map { it.bvid.ifBlank { it.aid.toString() } }.toSet()
+                visible.filterNot { it.bvid.ifBlank { it.aid.toString() } in previous }
+            } else visible
+            adapter.submitList(removals.visibleItems(incoming), doAppend)
+            if (incoming.isEmpty() && more && ++filteredPages <= 3) {
                 if (!append) RefreshSpinnerOverlay.hide(view)
-                loadData(true)
+                loadNextPage()
                 return
             }
-            if (visible.isNotEmpty()) filteredPages = 0
-            if (recommendations && adapter.itemCount == 0 && library.rules().isNotEmpty()) {
+            if (incoming.isNotEmpty()) filteredPages = 0
+            if (interests != null && more && incoming.isEmpty()) {
+                paging.failed("暂时没有匹配内容，按确定继续查找", loadNextPage)
+            } else if ((recommendations || interests != null) && adapter.itemCount == 0 && library.rules().isNotEmpty()) {
                 paging.failed("当前推荐均已过滤，按确定键管理规则") { ruleSettings(::refresh) }
             } else if (feedType == FeedType.UHD && more && adapter.itemCount == 0) {
-                paging.failed("暂无匹配片源，按确定继续查找") { loadData(true) }
+                paging.failed("暂无匹配片源，按确定继续查找", loadNextPage)
             } else paging.completed(more, when {
                 more -> "本页没有匹配项，可继续查找"
                 feedType == FeedType.UHD && verifiedOnly -> "暂无已核实的片源，可切换为含搜索结果"
@@ -325,6 +362,12 @@ class VideoFeedFragment : Fragment() {
                 else -> "暂无内容"
             })
             if (!append) RefreshSpinnerOverlay.hide(view)
+            if (usePopular && more && page < 4 && adapter.itemCount < 8 && incoming.isNotEmpty()) {
+                recyclerView.post {
+                    if (view != null && popularPage === request && pages.canAppend &&
+                        ownerMid == library.owner && client === networkManager.httpClient) loadNextPage()
+                }
+            }
         }
         fun onFailed() {
             if (!current() || !pages.fail(request)) return
@@ -461,16 +504,95 @@ class VideoFeedFragment : Fragment() {
                 override fun onFailure(th: Throwable?) = onFailed()
             })
 
-            FeedType.RANKING -> networkManager.getRanking(zoneRid, object : NetResultCallback<BaseResponse<ListDataModel<VideoModel>>> {
-                override fun onResponse(response: BaseResponse<ListDataModel<VideoModel>>?) {
-                    if (response?.code != 0 || response.data == null) return onFailed()
-                    onLoaded(response.data.list.orEmpty().map { it.toCard() }, false)
+            FeedType.INTEREST, FeedType.RANKING -> {
+                popularPage = request
+                if (!append) usePopular = false
+                val author = interests?.author
+                if (author != null) {
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val result = extApi.fetchUserVideos(author.mid.toLong(), page, 20)
+                        if (!current()) return@launch
+                        if (!result.ok) return@launch onFailed()
+                        hasMore = result.hasMore
+                        onLoaded(result.entries.map {
+                            MediaCardMapper.fromUserVideo(it, author.owner).copy(upMid = author.mid)
+                        }, append)
+                    }
+                    return
                 }
-
-                override fun onFailure(th: Throwable?) = onFailed()
-            })
+                val interest = interests
+                if (interest != null) {
+                    val zone = interest.zone
+                    val term = Interests.zones.first { it.second == zone }.first
+                    // Guests can receive a verification response instead of search results.
+                    // Keep paging within one source and use the older ranking only as a last resort.
+                    fun popular() {
+                        usePopular = true
+                        networkManager.getHotVideos(page, 50, object : NetResultCallback<BaseResponse<ListDataModel<VideoModel>>> {
+                            override fun onResponse(response: BaseResponse<ListDataModel<VideoModel>>?) {
+                                if (!current()) return
+                                if (response?.code != 0 || response.data == null) return onFailure(null)
+                                val all = response.data.list.orEmpty()
+                                val cards = all.filter { Interests.matches(zone, it.category, it.subcategory) }.map { it.toCard() }
+                                if (!append && cards.isEmpty()) return onFailure(null)
+                                hasMore = !response.data.no_more && all.isNotEmpty()
+                                onLoaded(cards, append)
+                            }
+                            override fun onFailure(th: Throwable?) {
+                                if (!current()) return
+                                if (append) return onFailed()
+                                hasMore = false
+                                loadRanking(zone, { cards ->
+                                    if (current()) notice("近期内容不可用，已显示分区榜单")
+                                    onLoaded(cards, false)
+                                }, ::onFailed)
+                            }
+                        })
+                    }
+                    if (usePopular || ownerMid == 0L) return popular()
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        extApi.ensureBuvidCookies()
+                        if (!current()) return@launch
+                        networkManager.searchByTypeWbi(SearchType.Video, term, page, "totalrank", 0, 0, 30,
+                            object : NetResultCallback<BaseResponse<SearchResponseWrapper>> {
+                                override fun onFailure(th: Throwable?) = fallback()
+                                override fun onResponse(response: BaseResponse<SearchResponseWrapper>?) {
+                                    if (!current()) return
+                                    val data = response?.data
+                                    if (response?.code != 0 || data == null || data.needsVerification()) return fallback()
+                                    val raw = data.result.orEmpty()
+                                    if (raw.isEmpty() && !append) return fallback()
+                                    hasMore = if (data.numPages > 0) page < data.numPages else raw.size >= 15
+                                    onLoaded(raw.map { s ->
+                                        val title = androidx.core.text.HtmlCompat.fromHtml(s.title.orEmpty(), 0).toString()
+                                        MediaCardMapper.fromSearchItem(s, SearchType.Video, title)
+                                    }, append)
+                                }
+                                private fun fallback() {
+                                    if (!current()) return
+                                    if (append) return onFailed()
+                                    popular()
+                                }
+                            })
+                    }
+                    return
+                }
+                loadRanking(zoneRid, { onLoaded(it, false) }, ::onFailed)
+            }
 
             FeedType.HISTORY -> {
+                if (localHistory) {
+                    hasMore = false
+                    val cutoff = if (days == 0) 0L else System.currentTimeMillis() / 1000 - days * 86400L
+                    val entries = library.history().distinctBy { it.group }.filter {
+                        it.time >= cutoff && (it.title.contains(keyword, true) || it.owner.contains(keyword, true))
+                    }.map { entry ->
+                        val duration = tv.bbll.revive.util.FormatUtils.formatDuration(entry.duration.coerceAtLeast(0))
+                        entry.card().copy(durationText = if (entry.duration > 0) duration else "",
+                            pubTimeText = tv.bbll.revive.util.FormatUtils.formatRelativeTime(entry.time))
+                    }
+                    return onLoaded(entries, false)
+                }
                 val requestViewAt = if (append) historyViewAt else 0L
                 if (!append) seenHistoryKeys.clear()
                 networkManager.getHistory(requestViewAt, 30, object : NetResultCallback<BaseResponse<HistoryListResponse>> {

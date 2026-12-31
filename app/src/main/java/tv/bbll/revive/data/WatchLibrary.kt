@@ -90,8 +90,6 @@ internal class WatchLibrary(context: Context, private val state: AppState) {
             h.cover.orEmpty(), h.author_name.orEmpty(), h.progress, h.duration, h.view_at, mid = h.author_mid.orEmpty())
     }
 
-    fun shelf() = history().distinctBy { it.group }.filter { it.resume > 0 }.take(12)
-
     val liveChanges = androidx.lifecycle.MutableLiveData<Unit>()
     fun list(key: String) = read(key)
     fun remember(key: String, entry: WatchEntry, max: Int = 40) {
@@ -105,6 +103,10 @@ internal class WatchLibrary(context: Context, private val state: AppState) {
         })).apply()
         if (key == "pinned") liveChanges.postValue(Unit)
     }
+
+    var homeZones: String?
+        get() = storage.getString("$owner:homeZones", null)
+        set(value) { storage.edit().putString("$owner:homeZones", value).apply() }
 
     var reminders: Boolean
         get() = owner > 0 && storage.getBoolean("$owner:reminders", false)

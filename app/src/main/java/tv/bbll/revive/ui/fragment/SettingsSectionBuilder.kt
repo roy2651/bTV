@@ -72,7 +72,7 @@ internal class SettingsSectionBuilder(
         },
         SettingsFragment.SettingRow("检查更新", "bTV · ${BuildConfig.VERSION_NAME}") { host.checkVersion() },
         SettingsFragment.SettingRow("默认启动页面", appPrefs.startPage) { pos ->
-            val opts = listOf("推荐", "热门", "番剧", "影视", "分区", "动态", "直播", "历史", "稍后观看")
+            val opts = listOf("推荐", "兴趣", "热门", "番剧", "影视", "超高清", "分区", "动态", "直播", "历史", "稍后观看")
             host.showOptionDialog("默认启动页面", opts, opts.indexOf(appPrefs.startPage)) { idx ->
                 appPrefs.startPage = opts[idx]
                 host.refreshRow(pos)

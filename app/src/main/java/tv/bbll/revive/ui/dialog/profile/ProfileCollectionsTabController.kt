@@ -63,6 +63,7 @@ class ProfileCollectionsTabController(
     private var colVideosPage = 1
     private var colVideosHasMore = true
     private var colVideosLoading = false
+    private var detailGeneration = 0
 
     val isInDetail: Boolean
         get() = activeCollection != null
@@ -166,6 +167,12 @@ class ProfileCollectionsTabController(
     }
 
     fun onTabSelected() {
+        val detail = activeCollection
+        if (detail != null) {
+            if (colVideosLoading) onShowLoading(true)
+            else if (videosAdapter.itemCount == 0) loadCollectionVideos(detail, append = false)
+            return
+        }
         if (!loadedOnce) {
             loadCollections(append = false)
         } else if (activeCollection == null && collectionsAdapter.itemCount == 0) {
@@ -188,11 +195,10 @@ class ProfileCollectionsTabController(
     }
 
     private fun maybeLoadMoreCollections() {
-        if (collectionsLoading || !collectionsHasMore) return
+        if (!loadedOnce || collectionsLoading || !collectionsHasMore) return
         val grid = collectionsRecycler.layoutManager as? GridLayoutManager ?: return
         val last = grid.findLastVisibleItemPosition()
         if (last >= collectionsAdapter.itemCount - 4 || last == RecyclerView.NO_POSITION) {
-            collectionsPage++
             loadCollections(append = true)
         }
     }
@@ -203,7 +209,6 @@ class ProfileCollectionsTabController(
         val grid = videosRecycler.layoutManager as? GridLayoutManager ?: return
         val last = grid.findLastVisibleItemPosition()
         if (last >= videosAdapter.itemCount - 9 || last == RecyclerView.NO_POSITION) {
-            colVideosPage++
             loadCollectionVideos(col, append = true)
         }
     }
@@ -216,9 +221,9 @@ class ProfileCollectionsTabController(
             onHideEmpty()
         }
         scope.launch {
-            val res = biliExtApi.fetchUserSeasonsAndSeries(targetMid, collectionsPage, 20)
+            val page = if (append) collectionsPage + 1 else 1
+            val res = biliExtApi.fetchUserSeasonsAndSeries(targetMid, page, 20)
             collectionsLoading = false
-            loadedOnce = true
             if (!isHostShowing()) return@launch
             if (isTabActive() && activeCollection == null) onShowLoading(false)
             if (!res.ok) {
@@ -227,6 +232,8 @@ class ProfileCollectionsTabController(
                 }
                 return@launch
             }
+            loadedOnce = true
+            collectionsPage = page
             collectionsHasMore = res.hasMore
             collectionsAdapter.submit(res.entries, append)
             onUpdateAdaptiveSize()
@@ -237,19 +244,27 @@ class ProfileCollectionsTabController(
     }
 
     private fun openDetail(col: BiliExtApi.CollectionEntry) {
+        detailGeneration++
         activeCollection = col
+        colVideosLoading = false
         colVideosPage = 1
         colVideosHasMore = true
         detailTitleTv.text = "${if (col.isSeason) "合集" else "系列"} · ${col.title} (${col.total})"
         backRow.visibility = View.VISIBLE
         collectionsRecycler.visibility = View.GONE
         videosRecycler.visibility = View.VISIBLE
+        videosRecycler.lastAdapterPos = 0
         videosAdapter.submitList(emptyList(), false)
+        backButton.requestFocus()
         onUpdateAdaptiveSize()
         loadCollectionVideos(col, append = false)
     }
 
     private fun exitDetail() {
+        val previous = activeCollection ?: return
+        val index = collectionsAdapter.positionOf(previous).coerceAtLeast(0)
+        detailGeneration++
+        colVideosLoading = false
         activeCollection = null
         backRow.visibility = View.GONE
         videosRecycler.visibility = View.GONE
@@ -257,36 +272,45 @@ class ProfileCollectionsTabController(
         onHideEmpty()
         onShowLoading(false)
         onUpdateAdaptiveSize()
+        collectionsRecycler.scrollToPosition(index)
         collectionsRecycler.post {
-            collectionsRecycler.getChildAt(0)?.requestFocus() ?: onFallbackFocusTab()
+            if (isHostShowing() && isTabActive() && activeCollection == null) {
+                collectionsRecycler.findViewHolderForAdapterPosition(index)?.itemView?.requestFocus()
+                    ?: onFallbackFocusTab()
+            }
         }
     }
 
     private fun loadCollectionVideos(col: BiliExtApi.CollectionEntry, append: Boolean) {
         if (colVideosLoading) return
+        val generation = detailGeneration
         colVideosLoading = true
         if (!append) {
             onShowLoading(true)
             onHideEmpty()
         }
         scope.launch {
-            val res = biliExtApi.fetchCollectionVideos(targetMid, col.id, col.isSeason, colVideosPage, 20)
+            val page = if (append) colVideosPage + 1 else 1
+            val res = biliExtApi.fetchCollectionVideos(targetMid, col.id, col.isSeason, page, 20)
+            if (!isHostShowing() || detailGeneration != generation || activeCollection !== col) return@launch
             colVideosLoading = false
-            if (!isHostShowing() || activeCollection?.id != col.id) return@launch
-            onShowLoading(false)
+            if (isTabActive()) onShowLoading(false)
             if (!res.ok) {
-                if (!append && videosAdapter.itemCount == 0) {
+                if (isTabActive() && !append && videosAdapter.itemCount == 0) {
                     onShowEmpty(res.errorMessage.ifEmpty { "加载合集视频失败" })
                 }
                 return@launch
             }
+            colVideosPage = page
             colVideosHasMore = res.hasMore
             val cards = res.entries.map { MediaCardMapper.fromCollectionVideo(it, displayNameProvider()) }
             videosAdapter.submitList(cards, append)
+            if (!isTabActive()) return@launch
             if (!append && videosAdapter.itemCount == 0) {
                 onShowEmpty("该合集暂无视频")
             } else if (!append) {
                 videosRecycler.post {
+                    if (!isTabActive() || generation != detailGeneration || !backButton.hasFocus()) return@post
                     videosRecycler.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
                         ?: backButton.requestFocus()
                 }

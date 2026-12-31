@@ -15,24 +15,7 @@ class CategoryFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
 
     private lateinit var viewPager: ViewPager
 
-    private val zones = listOf(
-        "全站" to 0,
-        "动画" to 1,
-        "音乐" to 3,
-        "舞蹈" to 129,
-        "游戏" to 4,
-        "知识" to 36,
-        "科技" to 188,
-        "运动" to 234,
-        "汽车" to 223,
-        "生活" to 160,
-        "美食" to 211,
-        "动物圈" to 217,
-        "鬼畜" to 119,
-        "时尚" to 155,
-        "娱乐" to 5,
-        "影视" to 181
-    )
+    private val zones = Interests.zones
 
     private val registeredFragments = SparseArray<VideoFeedFragment>()
 

@@ -60,6 +60,7 @@ class VideoDetailFragment : Fragment() {
 
     private var videoDetail: VideoDetailModel? = null
 
+    private lateinit var backdrop: DetailBackdrop
     private lateinit var coverView: ImageView
     private lateinit var titleView: TextView
     private lateinit var staffView: TextView
@@ -81,8 +82,8 @@ class VideoDetailFragment : Fragment() {
         val ctx = requireContext()
         val dp = resources.displayMetrics.density
 
+        backdrop = DetailBackdrop(ctx)
         val scroll = ScrollView(ctx).apply {
-            ThemePalette.applyPageBackground(this)
             isFillViewport = true
             isClickable = true
             isFocusable = false
@@ -105,8 +106,8 @@ class VideoDetailFragment : Fragment() {
             )
         }
 
-        val coverW = (360f * dp).toInt()
-        val coverH = (202f * dp).toInt()
+        val coverW = minOf((360f * dp).toInt(), (resources.displayMetrics.widthPixels * .375f).toInt())
+        val coverH = coverW * 9 / 16
         val coverFrame = FrameLayout(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(coverW, coverH).apply {
                 marginEnd = (28f * dp).toInt()
@@ -153,7 +154,7 @@ class VideoDetailFragment : Fragment() {
 
         statsView = TextView(ctx).apply {
             textSize = 14f
-            setTextColor(Color.parseColor("#AABBCC"))
+            setTextColor(Color.parseColor("#DDDEF9"))
             setPadding(0, (10f * dp).toInt(), 0, (10f * dp).toInt())
         }
         infoCol.addView(statsView)
@@ -205,11 +206,21 @@ class VideoDetailFragment : Fragment() {
             visibility = View.GONE
         }
 
+        val collectionButton = buildActionButton("合集与系列", isPrimary = false, dp = dp) {
+            if (upMid.isNotBlank()) {
+                (activity as? MainActivity)?.openUpSpace(upMid, upName, upFace, collections = true)
+            } else notice("暂未获取到 UP 主信息")
+        }
         btnRow.addView(playButton)
-        btnRow.addView(upButton)
-        btnRow.addView(actionButton)
         btnRow.addView(episodeButton)
+        btnRow.addView(actionButton)
         infoCol.addView(btnRow)
+        infoCol.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (10f * dp).toInt(), 0, 0)
+            addView(upButton)
+            addView(collectionButton)
+        })
 
         heroRow.addView(infoCol)
         root.addView(heroRow)
@@ -247,7 +258,8 @@ class VideoDetailFragment : Fragment() {
         root.addView(relatedRecycler)
 
         scroll.addView(root)
-        return scroll
+        backdrop.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        return backdrop
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -289,6 +301,9 @@ class VideoDetailFragment : Fragment() {
         }
         return TextView(requireContext()).apply {
             text = label
+            maxWidth = (240f * dp).toInt()
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -296,7 +311,7 @@ class VideoDetailFragment : Fragment() {
             isFocusable = true
             isFocusableInTouchMode = true
             background = normalBg
-            setPadding((20f * dp).toInt(), (10f * dp).toInt(), (20f * dp).toInt(), (10f * dp).toInt())
+            setPadding((16f * dp).toInt(), (9f * dp).toInt(), (16f * dp).toInt(), (9f * dp).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -312,19 +327,20 @@ class VideoDetailFragment : Fragment() {
     }
 
     private fun loadVideoDetail() {
+        val page = view ?: return
         networkManager.getVideoDetail(
             aid.takeIf { it > 0L },
             bvid.takeIf { it.isNotEmpty() },
             object : NetResultCallback<BaseResponse<VideoDetailModel>> {
                 override fun onResponse(response: BaseResponse<VideoDetailModel>?) {
-                    if (!isAdded) return
+                    if (!isAdded || view !== page) return
                     val data = response?.data ?: return
                     videoDetail = data
                     bindDetail(data)
                 }
 
                 override fun onFailure(th: Throwable?) {
-                    if (!isAdded) return
+                    if (!isAdded || view !== page) return
                     statsView.text = "详情加载失败，可直接点击立即播放"
                 }
             }
@@ -365,6 +381,7 @@ class VideoDetailFragment : Fragment() {
 
         val pic = ImageUrlUtils.videoThumb(requireContext(), v.pic).url
         if (pic.isNotEmpty()) {
+            backdrop.load(pic)
             Glide.with(this)
                 .load(pic)
                 .into(coverView)

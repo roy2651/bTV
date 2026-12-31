@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
         tabBarView.onTabPreview = { tab ->
             // Passing an account entry must never launch a dialog or cancel a QR attempt.
             if (canEnterTab() && tab != activeTab && !accountSessionController.hasPendingRestoreAccount() &&
-                (appState.isLogin || (tab != TabBarView.Tab.DYNAMIC && tab != TabBarView.Tab.ME)) &&
+                (appState.isLogin || (tab != TabBarView.Tab.DYNAMIC && (tab != TabBarView.Tab.ME || appState.userMid == 0L))) &&
                 supportFragmentManager.findFragmentById(R.id.container) !is SignInFragment
             ) {
                 tabBarView.selectTab(tab)
@@ -323,20 +323,10 @@ class MainActivity : AppCompatActivity() {
     private fun openConfiguredStartPage() {
         val hasCachedUser = appState.userMid > 0L
         when (appPrefs.startPage) {
-            "热门" -> {
+            "热门", "兴趣", "番剧", "影视", "超高清" -> {
                 activeTab = TabBarView.Tab.HOME
                 tabBarView.selectTab(TabBarView.Tab.HOME)
-                showMainFragment(HomeFragment.newInstance(1))
-            }
-            "番剧" -> {
-                activeTab = TabBarView.Tab.HOME
-                tabBarView.selectTab(TabBarView.Tab.HOME)
-                showMainFragment(HomeFragment.newInstance(2))
-            }
-            "影视" -> {
-                activeTab = TabBarView.Tab.HOME
-                tabBarView.selectTab(TabBarView.Tab.HOME)
-                showMainFragment(HomeFragment.newInstance(3))
+                showMainFragment(HomeFragment.startAt(appPrefs.startPage))
             }
             "分区" -> {
                 activeTab = TabBarView.Tab.CATEGORY
@@ -361,12 +351,7 @@ class MainActivity : AppCompatActivity() {
             "历史" -> {
                 activeTab = TabBarView.Tab.ME
                 tabBarView.selectTab(TabBarView.Tab.ME)
-                if (hasCachedUser) {
-                    showMainFragment(MeFragment.newInstance(0))
-                } else {
-                    pendingTabAfterLogin = TabBarView.Tab.ME
-                    showMainFragment(SignInFragment())
-                }
+                showMainFragment(MeFragment.newInstance(0))
             }
             "稍后观看" -> {
                 activeTab = TabBarView.Tab.ME
@@ -415,7 +400,7 @@ class MainActivity : AppCompatActivity() {
             }
             TabBarView.Tab.LIVE -> showMainFragment(LiveFragment())
             TabBarView.Tab.ME -> {
-                if (appState.isLogin) {
+                if (appState.isLogin || appState.userMid == 0L) {
                     showMainFragment(MeFragment())
                 } else {
                     pendingTabAfterLogin = TabBarView.Tab.ME
@@ -566,7 +551,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun openUpSpace(mid: String, name: String, face: String = "") {
+    fun openUpSpace(mid: String, name: String, face: String = "", collections: Boolean = false) {
         val midLong = mid.toLongOrNull() ?: 0L
         if (midLong <= 0L) return
         val isSelfProfile = appState.isLogin && appState.userMid == midLong
@@ -576,6 +561,7 @@ class MainActivity : AppCompatActivity() {
             biliExtApi = biliExtApi,
             appState = appState,
             targetMid = midLong,
+            defaultToCollections = collections,
             initialName = name,
             initialFace = face,
             isSelf = isSelfProfile,

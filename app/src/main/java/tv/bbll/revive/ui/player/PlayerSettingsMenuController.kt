@@ -49,6 +49,8 @@ internal class PlayerSettingsMenuController(
         fun onSubtitleToggled(enabled: Boolean)
         fun onSubtitleStyleChanged()
         fun onCodecChanged()
+        fun onSyncChanged(delayMs: Int)
+        fun onRefreshChanged(mode: Int)
         fun onContinuationSelected(type: Int)
         fun onPlaySettingsChanged()
         fun isDanmakuEnabled(): Boolean
@@ -135,11 +137,60 @@ internal class PlayerSettingsMenuController(
                     action("相关推荐", R.drawable.arrow_down, onRelated)
                 }
             }
-            action("显示 / 隐藏播放诊断", R.drawable.icon_setting, onReport)
+            items.add(3, MyPlayerSettingView.Option("影音输出", iconRes = R.drawable.icon_setting,
+                hasSubmenu = true) {
+                fun options() = outputOptions(live, onReport)
+                settingView.pushSubMenu("影音输出", options(), rebuild = ::options)
+            })
             action("退出播放", R.drawable.icon_close, onExit)
             return items
         }
         settingView.showRootMenu("更多", buildOptions(), rebuild = ::buildOptions)
+    }
+
+    private fun outputOptions(live: Boolean, report: () -> Unit): List<MyPlayerSettingView.Option> {
+        val items = mutableListOf<MyPlayerSettingView.Option>()
+        items += MyPlayerSettingView.Option("显示 / 隐藏播放诊断") { settingView.hide(); report() }
+        items += MyPlayerSettingView.Option("音画同步", OutputPolicy.delayLabel(appPrefs.audioDelayMs),
+            hasSubmenu = true) { syncMenu(true) }
+        fun choose(title: String, names: List<String>, current: Int, select: (Int) -> Unit) {
+            items += MyPlayerSettingView.Option(title, names[current], hasSubmenu = true) {
+                val rows = names.mapIndexed { index, name ->
+                    MyPlayerSettingView.Option(name, isChecked = current == index) {
+                        select(index)
+                        settingView.popOrHide()
+                    }
+                }
+                settingView.pushSubMenu(title, rows, current)
+            }
+        }
+        if (!live && android.os.Build.VERSION.SDK_INT >= 23) {
+            val choices = listOf("关闭", if (android.os.Build.VERSION.SDK_INT >= 30) "仅无缝切换" else "系统默认",
+                "自动匹配 · 可能短暂黑屏")
+            choose("刷新率", choices, appPrefs.refreshMode) {
+                appPrefs.refreshMode = it
+                callbacks.onRefreshChanged(it)
+            }
+        }
+        choose("解码兼容", listOf("自动识别", "通用", "雷鸟 / TCL", "坚果投影"), appPrefs.decoderProfile) {
+            appPrefs.decoderProfile = it
+            Toast.makeText(settingView.context, "重新打开播放器后生效", Toast.LENGTH_SHORT).show()
+        }
+        return items
+    }
+
+    private fun syncMenu(push: Boolean) {
+        val ms = appPrefs.audioDelayMs
+        val title = OutputPolicy.delayLabel(ms)
+        val rows = listOf("声音提前 20 ms" to -20, "声音延后 20 ms" to 20,
+            "声音提前 100 ms" to -100, "声音延后 100 ms" to 100, "恢复同步" to 0).map { (label, delta) ->
+            MyPlayerSettingView.Option(label) {
+                appPrefs.audioDelayMs = if (delta == 0) 0 else appPrefs.audioDelayMs + delta
+                callbacks.onSyncChanged(appPrefs.audioDelayMs)
+                syncMenu(false)
+            }
+        }
+        if (push) settingView.pushSubMenu(title, rows) else settingView.replaceCurrentMenu(title, rows)
     }
 
     fun openMainMenu() {

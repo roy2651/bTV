@@ -135,8 +135,17 @@ internal fun Fragment.videoActions(card: MediaCardItem, refresh: (() -> Unit)? =
                 options += "加入稍后观看" to { accountAction("已加入稍后观看", { addLater(card.aid) }) }
             options += "选择收藏夹" to { chooseFolders(card.aid, foldersChanged) }
         }
-        if (!inPlayer && (card.upMid.toLongOrNull() ?: 0) > 0)
+        if (!inPlayer && (card.aid > 0 || card.bvid.isNotBlank())) {
+            options += "视频详情" to {
+                val mark = act.library.find(card.aid, card.bvid)
+                act.openVideoDetail(card.bvid, card.aid, mark?.cid ?: card.cid, card.title,
+                    card.upName, mark?.resume ?: card.resumeSec)
+            }
+        }
+        if (!inPlayer && (card.upMid.toLongOrNull() ?: 0) > 0) {
             options += "UP 主主页 · ${card.upName}" to { act.openUpSpace(card.upMid, card.upName) }
+            options += "UP 主合集与系列" to { act.openUpSpace(card.upMid, card.upName, collections = true) }
+        }
         if (!inPlayer && act.library.find(card.aid, card.bvid) != null)
             options += "从头播放" to { act.openVideoPlayer(card.bvid, card.aid, card.cid, card.title, card.upName, -1, true) }
         if (refresh != null) {

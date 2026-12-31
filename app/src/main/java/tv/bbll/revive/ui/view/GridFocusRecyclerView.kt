@@ -61,6 +61,21 @@ class GridFocusRecyclerView @JvmOverloads constructor(
         }
     }
 
+    // 4K thumbnails use substantially more GPU memory. Keep about one
+    // extra row hot on constrained sets instead of retaining four rows.
+    private val cacheLimit by lazy {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        when {
+            manager.isLowRamDevice || manager.memoryClass <= 128 -> 4
+            resources.displayMetrics.widthPixels >= 3200 -> 8
+            else -> Int.MAX_VALUE
+        }
+    }
+
+    override fun setItemViewCacheSize(size: Int) {
+        super.setItemViewCacheSize(size.coerceAtMost(cacheLimit))
+    }
+
     init {
         itemAnimator = null
         isFocusable = true

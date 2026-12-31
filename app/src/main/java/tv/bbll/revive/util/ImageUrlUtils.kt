@@ -42,15 +42,16 @@ object ImageUrlUtils {
      */
     fun videoThumb(context: Context, rawUrl: String?): SizedUrl {
         val level = AppPreferences(context).imageQualityLevel
-        return videoThumb(rawUrl, level)
+        return videoThumb(rawUrl, level, largeUi = context.resources.displayMetrics.widthPixels >= 3200)
     }
 
-    fun videoThumb(rawUrl: String?, qualityLevel: Int): SizedUrl {
+    fun videoThumb(rawUrl: String?, qualityLevel: Int, largeUi: Boolean = false): SizedUrl {
         val norm = normalizeHttps(rawUrl)
         if (norm.contains("hdslb.com") && !norm.contains("@")) {
             return when (qualityLevel) {
                 0 -> SizedUrl("${norm}@384w_240h_1c.webp", 384, 240)
-                1 -> SizedUrl("${norm}@672w_378h_1c.webp", 672, 378)
+                1 -> if (largeUi) SizedUrl("${norm}@832w_468h_1c.webp", 832, 468)
+                    else SizedUrl("${norm}@672w_378h_1c.webp", 672, 378)
                 else -> SizedUrl(norm, 960, 540)
             }
         }
