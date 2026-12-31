@@ -10,6 +10,18 @@ internal fun PlayInfoModel.playableVideos(): List<DashMediaModel> =
     dash?.video.orEmpty().filterNotNull().filter { it.playableURLs().isNotEmpty() }
 
 internal object VodQualityMenu {
+    const val TITLE = "画质与音轨"
+    const val AUDIO_TITLE = "音轨"
+    fun title(audio: AudioTrack?) = if (audio != null) TITLE else "画质"
+
+    data class Menu(
+        val choice: SourceChoice,
+        val qualityLabel: String,
+        val qualities: List<Row>,
+        val audio: AudioTrack?,
+        val audioTracks: List<AudioTrack>
+    )
+
     private val usuallyPremium = setOf(112, 116, 120, 125, 126, 127)
 
     fun shortLabel(info: PlayInfoModel?, qn: Int): String {
@@ -33,7 +45,13 @@ internal object VodQualityMenu {
         else -> null
     }
 
-    fun rows(info: PlayInfoModel, current: Int, loggedIn: Boolean, vip: Boolean?): List<Row> {
+    fun rows(
+        info: PlayInfoModel,
+        current: Int,
+        loggedIn: Boolean,
+        vip: Boolean?,
+        unsupported: Set<Int> = emptySet()
+    ): List<Row> {
         val formats = info.support_formats.orEmpty().filterNotNull().associateBy { it.quality }
         val descriptions = info.accept_quality.orEmpty().zip(info.accept_description.orEmpty()).toMap()
         val streams = info.playableVideos().mapTo(mutableSetOf()) { it.id }
@@ -54,7 +72,9 @@ internal object VodQualityMenu {
             // A DURL response only describes the requested stream. Other qualities need a new request.
             val vipRequired = needsVip == true && (!loggedIn || vip == false)
             val mayRequest = singleUrl && !vipRequired && !(needsLogin == true && !loggedIn)
+            val incompatible = !actual && qn in unsupported && (available || mayRequest)
             val hint = when {
+                incompatible -> "设备不支持"
                 available && needsVip == true -> "大会员"
                 available -> ""
                 vipRequired -> "需大会员"
@@ -65,7 +85,7 @@ internal object VodQualityMenu {
                 !loggedIn && needsLogin != false -> "登录后确认"
                 else -> "暂不可用"
             }
-            Row(qn, title, hint, actual, available || mayRequest)
+            Row(qn, title, hint, actual, !incompatible && (available || mayRequest))
         }
     }
 }

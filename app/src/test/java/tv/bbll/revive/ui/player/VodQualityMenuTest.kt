@@ -23,8 +23,8 @@ class VodQualityMenuTest {
             "dash":{"video":[{"id":32,"baseUrl":"a"},{"id":32,"base_url":"b"},
                 {"id":16,"base_url":null,"backup_url":["c"]},{"id":64,"base_url":""}]}
         }""")
-        val selected = StreamSelector.selectVideoStream(data.playableVideos(), 80, "AVC")!!
-        val rows = VodQualityMenu.rows(data, selected.id, loggedIn = false, vip = false)
+        val selected = StreamSelector.select(data, SourceChoice(), "AVC", capableTv)!!
+        val rows = VodQualityMenu.rows(data, selected.quality, loggedIn = false, vip = false)
         assertEquals(listOf(112, 80, 64, 32, 16), rows.map { it.quality })
         assertEquals("1080P 高码率", rows.first().title)
         assertEquals("通常需大会员", rows.first().hint)
@@ -67,6 +67,15 @@ class VodQualityMenuTest {
         assertEquals("按确定验证会员", pending.hint)
         assertFalse(VodQualityMenu.rows(data, 32, loggedIn = false, vip = null).first().selectable)
         assertFalse(VodQualityMenu.rows(data, 32, loggedIn = true, vip = false).first().selectable)
+    }
+
+    @Test fun deviceRestrictionsOnlyOverrideAvailableQualities() {
+        val data = info("""{"support_formats":[{"quality":126,"need_vip":true}],
+            "dash":{"video":[{"id":120,"base_url":"video"},{"id":80,"base_url":"hd"}]}}""")
+        val rows = VodQualityMenu.rows(data, 80, false, false, unsupported = setOf(126, 120))
+        assertEquals("需大会员", rows.first().hint)
+        assertEquals("设备不支持", rows[1].hint)
+        assertEquals(listOf(80), rows.filter { it.selectable }.map { it.quality })
     }
 
     @Test fun missingMetadataDoesNotInventChoices() {

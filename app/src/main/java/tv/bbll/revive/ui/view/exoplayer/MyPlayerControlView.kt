@@ -352,9 +352,9 @@ class MyPlayerControlView @JvmOverloads constructor(
         handler.postDelayed(hideRunnable, delayMs)
     }
 
-    fun updateQuality(label: String) {
+    fun updateQuality(label: String, description: String = "切换画质 · $label") {
         buttonQuality.text = label
-        describe(buttonQuality, "切换画质 · $label")
+        describe(buttonQuality, description)
     }
 
     fun updateSpeedButton(speed: Float) {

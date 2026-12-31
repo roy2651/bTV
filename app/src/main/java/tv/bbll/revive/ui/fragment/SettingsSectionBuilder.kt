@@ -110,21 +110,6 @@ internal class SettingsSectionBuilder(
     )
 
     private fun buildPlayRows(): List<SettingsFragment.SettingRow> = listOf(
-        SettingsFragment.SettingRow("默认画质", AppPreferences.qualityLabel(appPrefs.defaultQuality)) { pos ->
-            val qns = listOf(127, 126, 125, 120, 116, 112, 80, 64, 32)
-            val labels = qns.map { AppPreferences.qualityLabel(it) }
-            host.showOptionDialog("默认画质", labels, qns.indexOf(appPrefs.defaultQuality)) { idx ->
-                appPrefs.defaultQuality = qns[idx]
-                host.refreshRow(pos)
-            }
-        },
-        SettingsFragment.SettingRow("默认音轨", appPrefs.defaultAudioQuality) { pos ->
-            val opts = listOf("Hi-Res", "杜比全景声", "192Kbps", "132Kbps", "64Kbps")
-            host.showOptionDialog("默认音轨", opts, opts.indexOf(appPrefs.defaultAudioQuality)) { idx ->
-                appPrefs.defaultAudioQuality = opts[idx]
-                host.refreshRow(pos)
-            }
-        },
         SettingsFragment.SettingRow("默认播放速度", String.format(Locale.US, "%.2g", appPrefs.defaultPlaySpeed)) { pos ->
             val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
             val labels = speeds.map { "${it}x" }

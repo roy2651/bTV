@@ -24,8 +24,10 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.AspectRatioFrameLayout
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import tv.bbll.revive.network.LiveSource
 import tv.bbll.revive.AppState
@@ -105,8 +107,7 @@ class VideoPlayerFragment : Fragment() {
     private var resumeOnStart = false
 
     private var currentPlayInfo: PlayInfoModel? = null
-    private var playingQuality = 0
-    private var selectedQuality: Int = 80 // 1080P default
+    private var currentStreams: VodStreams? = null
     private var selectedSpeed: Float = 1.0f
     private var selectedScreenRatio: String = "自适应"
     private var continuationType = AppPreferences.CONTINUATION_NONE
@@ -190,7 +191,6 @@ class VideoPlayerFragment : Fragment() {
         bottomProgressBar.visibility = if (appPrefs.showBottomProgressBar) View.VISIBLE else View.GONE
         view.findViewById<View>(R.id.text_clock)?.visibility =
             if (appPrefs.showClockInPlayer) View.VISIBLE else View.GONE
-        selectedQuality = appPrefs.defaultQuality
         selectedSpeed = appPrefs.defaultPlaySpeed
         continuationType = appPrefs.continuationPlayType
 
@@ -327,7 +327,7 @@ class VideoPlayerFragment : Fragment() {
                     !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO) &&
                     !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO)) {
                     player.pause()
-                    playerView.showError("设备不支持当前视频编码或画质，请按菜单键切换画质或返回")
+                    playerView.showError("设备不支持当前视频编码或画质，请在播放栏切换画质或返回")
                 }
             }
 
@@ -433,16 +433,12 @@ class VideoPlayerFragment : Fragment() {
             settingView = playerView.settingView,
             appPrefs = appPrefs,
             callbacks = object : PlayerSettingsMenuController.Callbacks {
-                override fun getPlayingQualityLabel() = VodQualityMenu.shortLabel(currentPlayInfo, playingQuality)
-                override fun getVodQualities() = currentPlayInfo?.let {
-                    VodQualityMenu.rows(it, playingQuality, appState.isLogin, appState.isVip)
-                }.orEmpty()
-                override fun onQualitySelected(qn: Int) {
-                    if (playback.pending != null || getVodQualities().none { it.quality == qn && it.selectable }) {
-                        Toast.makeText(requireContext(), "播放内容已变化，请重新选择画质", Toast.LENGTH_SHORT).show()
+                override fun onSourceSelected(choice: SourceChoice) {
+                    if (playback.pending != null) {
+                        Toast.makeText(requireContext(), "正在切换片源，请稍后再试", Toast.LENGTH_SHORT).show()
                         return
                     }
-                    reloadCurrentStreamPreservingPosition(qn)
+                    reloadCurrentStreamPreservingPosition(choice)
                 }
                 override fun getLiveQuality(): Int = liveQuality
                 override fun getAvailableLiveQualities() = availableLiveQualities
@@ -469,7 +465,7 @@ class VideoPlayerFragment : Fragment() {
                 override fun onSubtitleFontSizeChanged(size: Int) {
                     subtitleController?.configure(appPrefs.defaultSubtitle, size)
                 }
-                override fun onCodecOrAudioChanged() {
+                override fun onCodecChanged() {
                     reloadCurrentStreamPreservingPosition()
                 }
                 override fun onContinuationSelected(type: Int) {
@@ -580,7 +576,7 @@ class VideoPlayerFragment : Fragment() {
         }
         ctrl.buttonQuality.setOnClickListener {
             if (isLive) settingsMenuController?.openLiveQualityMenu()
-            else settingsMenuController?.openVodQualityMenu()
+            else openVodSourceMenu()
             val drawer = playerView.settingView
             if (drawer.visibility == View.VISIBLE) {
                 ctrl.hide()
@@ -742,20 +738,37 @@ class VideoPlayerFragment : Fragment() {
         dialog.show()
     }
 
-    private fun requestPlayback(media: PlaybackMedia, resumeMs: Long = 0L) {
+    private fun openVodSourceMenu() {
+        val info = currentPlayInfo
+        val streams = currentStreams
+        val active = playback.active
+        if (info == null || streams == null || active == null || playback.pending != null) {
+            Toast.makeText(requireContext(), "片源尚未就绪，请稍后再试", Toast.LENGTH_SHORT).show()
+            return
+        }
+        settingsMenuController?.openVodSourceMenu(VodQualityMenu.Menu(
+            active.choice,
+            VodQualityMenu.shortLabel(info, streams.quality),
+            VodQualityMenu.rows(info, streams.quality, appState.isLogin, appState.isVip, streams.unsupportedQualities),
+            streams.audio,
+            streams.audioTracks
+        ))
+    }
+
+    private fun requestPlayback(media: PlaybackMedia, resumeMs: Long = 0L, choice: SourceChoice = SourceChoice()) {
         val previous = playback.displayed
-        val request = playback.begin(media, resumeMs)
+        val request = playback.begin(media, resumeMs, choice)
         playerView.hideError()
         if (media.epId > 0L) {
             request.pgcDetail = previous?.pgcDetail
-            loadPgcPlayUrl(request)
+            loadPlayUrl(request)
             return
         }
         if (media.aid <= 0L && media.bvid.isEmpty()) {
             failPlayback(request, "没有可用的视频标识")
             return
         }
-        if (media.cid > 0L) loadVideoPlayUrl(request)
+        if (media.cid > 0L) loadPlayUrl(request)
         if (media.aid > 0L && previous?.media?.aid == media.aid && media.cid > 0L && previous.videoDetail != null) {
             request.videoDetail = previous.videoDetail
             return
@@ -780,16 +793,16 @@ class VideoPlayerFragment : Fragment() {
                 if (resolution.wasStale) {
                     Toast.makeText(requireContext(), VideoCidResolver.STALE_CID_TOAST, Toast.LENGTH_LONG).show()
                     // A new request invalidates a still-running playurl for the stale CID.
-                    val corrected = playback.begin(resolved, resumeMs)
+                    val corrected = playback.begin(resolved, resumeMs, request.choice)
                     corrected.videoDetail = detail
-                    loadVideoPlayUrl(corrected)
+                    loadPlayUrl(corrected)
                     return@loadVideoDetail
                 }
                 request.media = resolved
                 request.videoDetail = detail
                 // If the stream arrives later it will bind this metadata on activation.
                 if (playback.active === request) bindMediaDetails(request)
-                if (media.cid <= 0L) loadVideoPlayUrl(request)
+                if (media.cid <= 0L) loadPlayUrl(request)
             },
             onError = { msg ->
                 // A usable CID can play independently of optional video metadata.
@@ -901,19 +914,29 @@ class VideoPlayerFragment : Fragment() {
         )
     }
 
-    private fun loadVideoPlayUrl(request: PlaybackSession.Request) {
+    private fun loadPlayUrl(request: PlaybackSession.Request) {
+        val context = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            val device = withContext(Dispatchers.Default) { VodDeviceDetector.detect(context) }
+            if (playback.pending !== request) return@launch
+            if (request.media.epId > 0L) loadPgcPlayUrl(request, device)
+            else loadVideoPlayUrl(request, device)
+        }
+    }
+
+    private fun loadVideoPlayUrl(request: PlaybackSession.Request, device: VodDevice) {
         val media = request.media
         streamLoader.loadVodPlayInfo(
             aid = media.aid.takeIf { it > 0L },
             bvid = media.bvid.takeIf { it.isNotEmpty() },
             cid = media.cid,
-            selectedQuality = request.switchQuality ?: selectedQuality,
-            onSuccess = { info -> playDashOrDurl(request, info) },
+            selectedQuality = request.choice.quality ?: device.requestQuality,
+            onSuccess = { info -> playDashOrDurl(request, info, device) },
             onError = { msg -> failPlayback(request, msg) }
         )
     }
 
-    private fun loadPgcPlayUrl(request: PlaybackSession.Request) {
+    private fun loadPgcPlayUrl(request: PlaybackSession.Request, device: VodDevice) {
         val media = request.media
         streamLoader.loadPgcPlayInfo(
             epId = media.epId,
@@ -921,9 +944,9 @@ class VideoPlayerFragment : Fragment() {
             cid = media.cid.takeIf { it > 0L },
             aid = media.aid.takeIf { it > 0L },
             bvid = media.bvid.takeIf { it.isNotEmpty() },
-            selectedQuality = request.switchQuality ?: selectedQuality,
+            selectedQuality = request.choice.quality ?: device.requestQuality,
             fetchEpisodes = !request.isReload,
-            onPlayInfo = { info -> playDashOrDurl(request, info) },
+            onPlayInfo = { info -> playDashOrDurl(request, info, device) },
             onEpisodesDetail = { detail ->
                 if (!playback.accepts(request)) return@loadPgcPlayInfo
                 if (media.seasonId > 0L && detail.season_id > 0L && detail.season_id != media.seasonId) {
@@ -993,13 +1016,8 @@ class VideoPlayerFragment : Fragment() {
         if (qn <= 0) return
         if (isLive) {
             if (qn != liveQuality || liveFailed) selectLiveQuality(qn)
-        } else if (qn != (playback.pending?.switchQuality ?: selectedQuality)) {
-            if (playback.active != null && playback.pending?.isReload != false) {
-                reloadCurrentStreamPreservingPosition(qn)
-            } else {
-                selectedQuality = qn
-                reloadCurrentStreamPreservingPosition()
-            }
+        } else if (qn != playback.currentChoice.quality) {
+            reloadCurrentStreamPreservingPosition(playback.currentChoice.copy(quality = qn))
         }
     }
 
@@ -1018,25 +1036,38 @@ class VideoPlayerFragment : Fragment() {
 
     fun getCastPlaybackState(): CastPlaybackState = castStateController.getState()
 
-    private fun playDashOrDurl(request: PlaybackSession.Request, info: PlayInfoModel) {
+    private fun playDashOrDurl(request: PlaybackSession.Request, info: PlayInfoModel, device: VodDevice) {
         if (playback.pending !== request) return
+        val codec = appPrefs.videoCodec
+        viewLifecycleOwner.lifecycleScope.launch {
+            val streams = withContext(Dispatchers.Default) {
+                StreamSelector.select(info, request.choice, codec, device)
+                    // A cast command can name an unavailable tier before the first frame.
+                    // Once playing, a failed change must leave the existing source alone.
+                    ?: if (!request.isReload && request.choice.quality != null) {
+                        StreamSelector.select(info, SourceChoice(), codec, device)
+                    } else null
+            }
+            if (playback.pending !== request) return@launch
+            if (streams == null) {
+                failPlayback(request, if (request.isReload) "所选画质或音轨不可用，保留原片源" else "未找到兼容的片源")
+                return@launch
+            }
+            if (request.choice.quality != null && request.choice.quality != streams.quality) {
+                request.choice = SourceChoice()
+            }
+            applyVodSource(request, info, streams)
+        }
+    }
+
+    private fun applyVodSource(request: PlaybackSession.Request, info: PlayInfoModel, streams: VodStreams) {
         val player = exoPlayer ?: return
-        val built = PlayerMediaSourceBuilder.buildVodSource(
-            info = info,
-            userAgent = networkManager.currentUA,
-            selectedQuality = request.switchQuality ?: selectedQuality,
-            preferredCodec = appPrefs.videoCodec,
-            preferredAudioQuality = appPrefs.defaultAudioQuality
-        )
+        val built = PlayerMediaSourceBuilder.buildVodSource(info, networkManager.currentUA, streams)
         if (built == null) {
             failPlayback(request, "未找到可用的视频流")
             return
         }
-        val switching = request.switchQuality != null
-        if (switching && built.quality != request.switchQuality) {
-            failPlayback(request, "所选画质暂不可用，保留当前画质")
-            return
-        }
+        val switching = request.isReload && request.choice != playback.active?.choice
         // The old source can keep playing or be paused while the new URL is loading.
         val resumeMs = if (request.isReload) {
             pendingSeekTargetMs.takeIf { it >= 0L } ?: player.currentPosition
@@ -1058,11 +1089,12 @@ class VideoPlayerFragment : Fragment() {
             player.setMediaSource(built.mediaSource)
         }
         currentPlayInfo = info
-        playingQuality = built.quality
-        if (switching) selectedQuality = built.quality
-        val qualityLabel = VodQualityMenu.shortLabel(info, playingQuality)
-        playerView.controller.updateQuality(qualityLabel)
-        playerView.settingView.dismissPage("画质")
+        currentStreams = streams
+        val quality = VodQualityMenu.shortLabel(info, streams.quality)
+        val summary = listOfNotNull(quality, streams.audio?.label).joinToString(" · ")
+        val title = VodQualityMenu.title(streams.audio)
+        playerView.controller.updateQuality(quality, "$title · $summary")
+        playerView.settingView.dismissPage("画质", VodQualityMenu.TITLE, VodQualityMenu.AUDIO_TITLE)
         if (differentVideo) {
             currentUpName = ""
             currentUpMid = ""
@@ -1091,19 +1123,19 @@ class VideoPlayerFragment : Fragment() {
         if (backgrounded) resumeOnStart = shouldPlay
         player.playWhenReady = !backgrounded && shouldPlay
         if (switching) {
-            Toast.makeText(requireContext(), "已切换至 $qualityLabel", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), "已切换至 $summary", Toast.LENGTH_SHORT).show()
         }
         if (!request.isReload) bindStreamExtras(info)
     }
 
-    private fun reloadCurrentStreamPreservingPosition(quality: Int? = playback.pending?.switchQuality) {
+    private fun reloadCurrentStreamPreservingPosition(choice: SourceChoice = playback.currentChoice) {
         if (isLive) return
-        val reload = playback.reload(quality)
+        val reload = playback.reload(choice)
         if (reload != null) {
-            if (reload.media.epId > 0L) loadPgcPlayUrl(reload) else loadVideoPlayUrl(reload)
+            loadPlayUrl(reload)
         } else {
             val selection = playback.pending ?: playback.failed ?: return
-            requestPlayback(selection.media, selection.resumeMs)
+            requestPlayback(selection.media, selection.resumeMs, choice)
         }
     }
 
@@ -1246,7 +1278,7 @@ class VideoPlayerFragment : Fragment() {
         }
         val failed = playback.failed ?: return false
         if (playback.active != null) return false
-        requestPlayback(failed.media, failed.resumeMs)
+        requestPlayback(failed.media, failed.resumeMs, failed.choice)
         return true
     }
 
@@ -1302,7 +1334,7 @@ class VideoPlayerFragment : Fragment() {
         }
         playback.clear()
         currentPlayInfo = null
-        playingQuality = 0
+        currentStreams = null
         exoPlayer = null
         resumeOnStart = false
         danmakuController?.release()

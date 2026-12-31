@@ -37,9 +37,7 @@ internal class PlayerSettingsMenuController(
     private val callbacks: Callbacks
 ) {
     interface Callbacks {
-        fun getPlayingQualityLabel(): String
-        fun getVodQualities(): List<VodQualityMenu.Row>
-        fun onQualitySelected(qn: Int)
+        fun onSourceSelected(choice: SourceChoice)
         fun getLiveQuality(): Int
         fun getAvailableLiveQualities(): Set<Int>
         fun onLiveQualitySelected(qn: Int)
@@ -49,7 +47,7 @@ internal class PlayerSettingsMenuController(
         fun onScreenRatioSelected(ratio: String)
         fun onSubtitleToggled(enabled: Boolean)
         fun onSubtitleFontSizeChanged(size: Int)
-        fun onCodecOrAudioChanged()
+        fun onCodecChanged()
         fun onContinuationSelected(type: Int)
         fun onPlaySettingsChanged()
         fun isDanmakuEnabled(): Boolean
@@ -138,14 +136,7 @@ internal class PlayerSettingsMenuController(
     private fun buildMainOptions(): List<MyPlayerSettingView.Option> {
         val subtitleOn = appPrefs.defaultSubtitle
         val codec = appPrefs.videoCodec
-        val audio = appPrefs.defaultAudioQuality
         return listOf(
-            MyPlayerSettingView.Option(
-                title = "画质",
-                value = callbacks.getPlayingQualityLabel(),
-                iconRes = R.drawable.icon_video_play_count,
-                hasSubmenu = true
-            ) { openVodQualityMenu(asSubMenu = true) },
             MyPlayerSettingView.Option(
                 title = "播放速度",
                 value = "${callbacks.getSelectedSpeed()}x",
@@ -164,12 +155,6 @@ internal class PlayerSettingsMenuController(
                 iconRes = R.drawable.icon_setting,
                 hasSubmenu = true
             ) { showCodecSubMenu() },
-            MyPlayerSettingView.Option(
-                title = "音轨",
-                value = audio,
-                iconRes = R.drawable.exo_styled_controls_audiotrack,
-                hasSubmenu = true
-            ) { showAudioSubMenu() },
             MyPlayerSettingView.Option(
                 title = "画面缩放",
                 value = callbacks.getSelectedScreenRatio(),
@@ -191,30 +176,59 @@ internal class PlayerSettingsMenuController(
         )
     }
 
-    fun openVodQualityMenu(asSubMenu: Boolean = false) {
-        val qualities = callbacks.getVodQualities()
-        if (qualities.isEmpty()) {
-            Toast.makeText(settingView.context, "暂未获取到可选画质", Toast.LENGTH_SHORT).show()
-            return
+    fun openVodSourceMenu(menu: VodQualityMenu.Menu) {
+        val choice = menu.choice
+        val options = mutableListOf<MyPlayerSettingView.Option>()
+        val automatic = choice.quality == null
+        options += MyPlayerSettingView.Option(
+            "自动最佳", if (automatic) menu.qualityLabel else "", isChecked = automatic
+        ) { selectSource(choice, choice.copy(quality = null)) }
+        menu.audio?.let { audio ->
+            val prefix = if (choice.audioId == null) "自动 · " else ""
+            options += MyPlayerSettingView.Option(
+                VodQualityMenu.AUDIO_TITLE, prefix + audio.label, hasSubmenu = true
+            ) { openAudioMenu(menu, audio) }
         }
-        val curIdx = qualities.indexOfFirst { it.current }.coerceAtLeast(0)
-        val items = qualities.map { row ->
-            MyPlayerSettingView.Option(
+        for (row in menu.qualities) {
+            options += MyPlayerSettingView.Option(
                 title = row.title,
-                value = row.hint,
-                isChecked = row.current,
+                value = if (automatic && row.current) "正在播放" else row.hint,
+                isChecked = row.quality == choice.quality,
                 muted = !row.selectable
             ) {
-                if (!row.selectable) {
-                    Toast.makeText(settingView.context, "${row.title} · ${row.hint}", Toast.LENGTH_SHORT).show()
-                } else {
-                    settingView.hide()
-                    if (!row.current) callbacks.onQualitySelected(row.quality)
-                }
+                if (row.selectable) selectSource(choice, choice.copy(quality = row.quality))
+                else Toast.makeText(settingView.context, "${row.title} · ${row.hint}", Toast.LENGTH_SHORT).show()
             }
         }
-        if (asSubMenu) settingView.pushSubMenu("画质", items, curIdx)
-        else settingView.showRootMenu("画质", items, curIdx)
+        settingView.showRootMenu(VodQualityMenu.title(menu.audio), options, options.indexOfFirst { it.isChecked }.coerceAtLeast(0))
+    }
+
+    private fun openAudioMenu(menu: VodQualityMenu.Menu, current: AudioTrack) {
+        val choice = menu.choice
+        val automatic = choice.audioId == null
+        val options = mutableListOf<MyPlayerSettingView.Option>()
+        options += MyPlayerSettingView.Option(
+            "自动最佳", if (automatic) current.label else "", isChecked = automatic
+        ) { selectSource(choice, choice.copy(audioId = null)) }
+        for (track in menu.audioTracks) {
+            val hint = when {
+                !track.supported -> "设备不支持"
+                automatic && track.id == current.id -> "正在播放"
+                else -> ""
+            }
+            options += MyPlayerSettingView.Option(
+                track.label, hint, isChecked = choice.audioId == track.id, muted = !track.supported
+            ) {
+                if (track.supported) selectSource(choice, choice.copy(audioId = track.id))
+                else Toast.makeText(settingView.context, "${track.label} · $hint", Toast.LENGTH_SHORT).show()
+            }
+        }
+        settingView.pushSubMenu(VodQualityMenu.AUDIO_TITLE, options, options.indexOfFirst { it.isChecked }.coerceAtLeast(0))
+    }
+
+    private fun selectSource(current: SourceChoice, selected: SourceChoice) {
+        settingView.hide()
+        if (current != selected) callbacks.onSourceSelected(selected)
     }
 
     private fun showSpeedSubMenu() {
@@ -258,24 +272,10 @@ internal class PlayerSettingsMenuController(
             MyPlayerSettingView.Option(title = c, isChecked = (c == cur)) {
                 appPrefs.videoCodec = c
                 settingView.hide()
-                callbacks.onCodecOrAudioChanged()
+                callbacks.onCodecChanged()
             }
         }
         settingView.pushSubMenu("视频编码", items, curIdx)
-    }
-
-    private fun showAudioSubMenu() {
-        val audios = listOf("Hi-Res", "杜比全景声", "192Kbps", "132Kbps", "64Kbps")
-        val cur = appPrefs.defaultAudioQuality
-        val curIdx = audios.indexOf(cur).coerceAtLeast(0)
-        val items = audios.map { a ->
-            MyPlayerSettingView.Option(title = a, isChecked = (a == cur)) {
-                appPrefs.defaultAudioQuality = a
-                settingView.hide()
-                callbacks.onCodecOrAudioChanged()
-            }
-        }
-        settingView.pushSubMenu("音轨", items, curIdx)
     }
 
     private fun showScreenRatioSubMenu() {
@@ -396,8 +396,6 @@ internal class PlayerSettingsMenuController(
     }
 
     private fun buildPlaySettingsOptions(): List<MyPlayerSettingView.Option> {
-        val defaultQuality = appPrefs.defaultQuality
-        val defaultAudio = appPrefs.defaultAudioQuality
         val defaultSpeed = appPrefs.defaultPlaySpeed
         val continuation = appPrefs.continuationPlayType
         val exitAfterPlay = appPrefs.exitPlayerAfterPlay
@@ -418,27 +416,6 @@ internal class PlayerSettingsMenuController(
         val showClock = appPrefs.showClockInPlayer
 
         return listOf(
-            MyPlayerSettingView.Option("默认画质", AppPreferences.qualityLabel(defaultQuality), hasSubmenu = true) {
-                val qns = listOf(127, 126, 125, 120, 116, 112, 80, 64, 32)
-                val curIdx = qns.indexOf(defaultQuality).coerceAtLeast(0)
-                settingView.pushSubMenu("默认画质", qns.map { qn ->
-                    MyPlayerSettingView.Option(AppPreferences.qualityLabel(qn), isChecked = (qn == defaultQuality)) {
-                        appPrefs.defaultQuality = qn
-                        settingView.popOrHide()
-                    }
-                }, curIdx)
-            },
-            MyPlayerSettingView.Option("默认音轨", defaultAudio, hasSubmenu = true) {
-                val opts = listOf("Hi-Res", "杜比全景声", "192Kbps", "132Kbps", "64Kbps")
-                val curIdx = opts.indexOf(defaultAudio).coerceAtLeast(0)
-                settingView.pushSubMenu("默认音轨", opts.map { a ->
-                    MyPlayerSettingView.Option(a, isChecked = (a == defaultAudio)) {
-                        appPrefs.defaultAudioQuality = a
-                        callbacks.onCodecOrAudioChanged()
-                        settingView.popOrHide()
-                    }
-                }, curIdx)
-            },
             MyPlayerSettingView.Option(
                 "默认播放速度",
                 String.format(Locale.US, "%.2g", defaultSpeed),
@@ -476,12 +453,12 @@ internal class PlayerSettingsMenuController(
             },
             MyPlayerSettingView.Option("都播完后退出播放器", toggleState = exitAfterPlay) {
                 appPrefs.exitPlayerAfterPlay = !exitAfterPlay
-                showPlaySettingsSubMenu(push = false, focusIndex = 4)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("显示快进快退按钮", toggleState = showSeek) {
                 appPrefs.showSeekButtons = !showSeek
                 callbacks.onPlaySettingsChanged()
-                showPlaySettingsSubMenu(push = false, focusIndex = 5)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("视频编码", videoCodec, hasSubmenu = true) {
                 val opts = listOf("HEVC", "AVC", "AV1")
@@ -489,7 +466,7 @@ internal class PlayerSettingsMenuController(
                 settingView.pushSubMenu("视频编码", opts.map { c ->
                     MyPlayerSettingView.Option(c, isChecked = (c == videoCodec)) {
                         appPrefs.videoCodec = c
-                        callbacks.onCodecOrAudioChanged()
+                        callbacks.onCodecChanged()
                         settingView.popOrHide()
                     }
                 }, curIdx)
@@ -498,7 +475,7 @@ internal class PlayerSettingsMenuController(
                 val next = !defaultSub
                 appPrefs.defaultSubtitle = next
                 callbacks.onSubtitleToggled(next)
-                showPlaySettingsSubMenu(push = false, focusIndex = 7)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("字幕字号", subFontSize.toString(), hasSubmenu = true) {
                 val sizes = listOf(35, 40, 45, 50, 55)
@@ -514,20 +491,20 @@ internal class PlayerSettingsMenuController(
             MyPlayerSettingView.Option("显示视频调试信息", toggleState = showDebug) {
                 appPrefs.showDebug = !showDebug
                 callbacks.onPlaySettingsChanged()
-                showPlaySettingsSubMenu(push = false, focusIndex = 9)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("显示视频详情页", toggleState = showVideoDetail) {
                 appPrefs.showVideoDetail = !showVideoDetail
-                showPlaySettingsSubMenu(push = false, focusIndex = 10)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("显示底部常驻进度条", toggleState = showBottomProgress) {
                 appPrefs.showBottomProgressBar = !showBottomProgress
                 callbacks.onPlaySettingsChanged()
-                showPlaySettingsSubMenu(push = false, focusIndex = 11)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("简化操作按键", toggleState = simpleKey) {
                 appPrefs.simpleKeyPress = !simpleKey
-                showPlaySettingsSubMenu(push = false, focusIndex = 12)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("默认投币数", coinCount.toString(), hasSubmenu = true) {
                 val opts = listOf(1, 2)
@@ -542,12 +519,12 @@ internal class PlayerSettingsMenuController(
             MyPlayerSettingView.Option("显示上下集切换按钮", toggleState = showPrevNext) {
                 appPrefs.showPrevNextButtons = !showPrevNext
                 callbacks.onPlaySettingsChanged()
-                showPlaySettingsSubMenu(push = false, focusIndex = 14)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("显示弹幕开关按钮", toggleState = showDmBtn) {
                 appPrefs.showDmSwitchButton = !showDmBtn
                 callbacks.onPlaySettingsChanged()
-                showPlaySettingsSubMenu(push = false, focusIndex = 15)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("快进快退时间间隔", "${seekInterval}s", hasSubmenu = true) {
                 val opts = listOf(5, 10, 15, 30)
@@ -562,26 +539,26 @@ internal class PlayerSettingsMenuController(
             MyPlayerSettingView.Option("高能进度条", toggleState = highEnergy) {
                 appPrefs.showHighEnergyProgress = !highEnergy
                 callbacks.onPlaySettingsChanged()
-                showPlaySettingsSubMenu(push = false, focusIndex = 17)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("跳过片头片尾", toggleState = skipIntro) {
                 appPrefs.skipIntroOutro = !skipIntro
-                showPlaySettingsSubMenu(push = false, focusIndex = 18)
+                showPlaySettingsSubMenu(push = false)
             },
             MyPlayerSettingView.Option("播放时显示时间", toggleState = showClock) {
                 appPrefs.showClockInPlayer = !showClock
                 callbacks.onPlaySettingsChanged()
-                showPlaySettingsSubMenu(push = false, focusIndex = 19)
+                showPlaySettingsSubMenu(push = false)
             }
         )
     }
 
-    private fun showPlaySettingsSubMenu(push: Boolean, focusIndex: Int = 0) {
+    private fun showPlaySettingsSubMenu(push: Boolean) {
         val items = buildPlaySettingsOptions()
         if (push) {
-            settingView.pushSubMenu("播放设置", items, focusIndex) { buildPlaySettingsOptions() }
+            settingView.pushSubMenu("播放设置", items) { buildPlaySettingsOptions() }
         } else {
-            settingView.replaceCurrentMenu("播放设置", items, focusIndex) { buildPlaySettingsOptions() }
+            settingView.replaceCurrentMenu("播放设置", items) { buildPlaySettingsOptions() }
         }
     }
 }

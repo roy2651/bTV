@@ -12,13 +12,16 @@ internal data class PlaybackMedia(
     val title: String = ""
 )
 
+/** A null field means automatic selection for that track in this episode. */
+internal data class SourceChoice(val quality: Int? = null, val audioId: Int? = null)
+
 /** Each selection, including retries of the same episode, has its own callback identity. */
 internal class PlaybackSession {
     class Request(
         var media: PlaybackMedia,
         val resumeMs: Long,
         val isReload: Boolean = false,
-        val switchQuality: Int? = null
+        var choice: SourceChoice = SourceChoice()
     ) {
         var videoDetail: VideoDetailModel? = null
         var pgcDetail: EpisodesDetailModel? = null
@@ -32,18 +35,20 @@ internal class PlaybackSession {
     val pending get() = latest?.takeUnless { it === active || it === failed }
     val displayed get() = active ?: latest
 
-    fun begin(media: PlaybackMedia, resumeMs: Long = 0L): Request {
+    val currentChoice get() = (pending ?: active ?: failed)?.choice ?: SourceChoice()
+
+    fun begin(media: PlaybackMedia, resumeMs: Long = 0L, choice: SourceChoice = SourceChoice()): Request {
         failed = null
-        return Request(media, resumeMs).also { latest = it }
+        return Request(media, resumeMs, choice = choice).also { latest = it }
     }
 
     // A reload replaces the stream only. Keep the original selection alive for late
     // episode metadata, and read the playhead from the player when the URL arrives.
-    fun reload(quality: Int? = pending?.switchQuality): Request? {
+    fun reload(choice: SourceChoice = currentChoice): Request? {
         val playing = active ?: return null
         if (pending?.isReload == false) return null
         failed = null
-        return Request(playing.media, 0L, isReload = true, switchQuality = quality).also { latest = it }
+        return Request(playing.media, 0L, isReload = true, choice = choice).also { latest = it }
     }
 
     fun accepts(request: Request) = request === latest || (request === active && pending?.isReload == true)
@@ -56,7 +61,10 @@ internal class PlaybackSession {
     fun activate(request: Request, replaceSource: () -> Unit): Boolean {
         if (request !== pending) return false
         replaceSource()
-        if (request.isReload) latest = active else active = request
+        if (request.isReload) {
+            active?.choice = request.choice
+            latest = active
+        } else active = request
         return true
     }
 

@@ -19,15 +19,15 @@ class PlaybackSessionTest {
         val session = PlaybackSession()
         val first = session.begin(a)
         session.activate(first) {}
-        val unavailable = session.reload(120)!!
-        assertEquals(120, unavailable.switchQuality)
+        val unavailable = session.reload(SourceChoice(120))!!
+        assertEquals(120, unavailable.choice.quality)
         assertTrue(session.fail(unavailable))
         assertSame(first, session.active)
         assertTrue(session.accepts(first))
-        val delayed = session.reload(64)!!
+        val delayed = session.reload(SourceChoice(64))!!
         val next = session.begin(b)
         assertFalse(session.activate(delayed) { error("Stale quality response") })
-        assertNull(next.switchQuality)
+        assertNull(next.choice.quality)
         assertTrue(session.activate(next) {})
     }
 
@@ -35,28 +35,41 @@ class PlaybackSessionTest {
         val session = PlaybackSession()
         val original = session.begin(a, 90_000L)
         session.activate(original) {}
-        val quality = session.reload(64)!!
+        val quality = session.reload(SourceChoice(64))!!
         assertTrue(session.accepts(original))
-        val audio = session.reload()!!
+        val audio = session.reload(session.currentChoice.copy(audioId = 30280))!!
         assertTrue(audio.isReload)
-        assertEquals(64, audio.switchQuality)
+        assertEquals(64, audio.choice.quality)
         assertFalse(session.activate(quality) { error("Superseded stream") })
         assertTrue(session.activate(audio) {})
         assertTrue(session.accepts(original))
         assertSame(original, session.active)
+        assertEquals(SourceChoice(64, 30280), original.choice)
+        val failed = session.reload(SourceChoice(120, 30250))!!
+        session.fail(failed)
+        assertEquals(SourceChoice(64, 30280), session.currentChoice)
+        val codecReload = session.reload()!!
+        assertEquals(SourceChoice(64, 30280), codecReload.choice)
+        session.activate(codecReload) {}
+        val automatic = session.reload(session.currentChoice.copy(quality = null))!!
+        session.activate(automatic) {}
+        assertEquals(SourceChoice(audioId = 30280), original.choice)
+        val next = session.begin(b)
+        assertEquals(SourceChoice(), next.choice)
+        session.activate(next) {}
         assertNull(session.pending)
     }
 
     @Test fun endingCancelsOnlyReloadsAndProtectsAnExplicitEpisodeSelection() {
         val session = PlaybackSession()
         session.activate(session.begin(a)) {}
-        val quality = session.reload(120)!!
+        val quality = session.reload(SourceChoice(120))!!
         session.onPlaybackEnded()
         assertNull(session.pending)
         assertFalse(session.activate(quality) { error("Playback already ended") })
         val episode = session.begin(b, 30_000L)
         session.onPlaybackEnded()
-        assertNull(session.reload(80))
+        assertNull(session.reload(SourceChoice(80)))
         assertSame(episode, session.pending)
     }
 

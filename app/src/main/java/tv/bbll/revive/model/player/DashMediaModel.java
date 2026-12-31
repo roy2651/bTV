@@ -43,7 +43,7 @@ public final class DashMediaModel implements Serializable {
     @SerializedName("codecs")
     private String codecs = "";
 
-    @SerializedName("frame_rate")
+    @SerializedName(value = "frame_rate", alternate = {"frameRate"})
     private String frame_rate = "";
 
     @SerializedName("sar")

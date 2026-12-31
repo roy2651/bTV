@@ -43,7 +43,7 @@ https://github.com/roy2651/bTV"</string>
     <string name="more">更多</string>
     <string name="more_">更多：</string>
     <string name="more_mark">&gt;</string>
-    <string name="more_quality_tip">当前未加载全部画质，如需更多可在设置中更改默认分辨率</string>
+    <string name="more_quality_tip">画质和音轨由当前片源、账号权限和设备能力决定</string>
     <string name="my_follower">我的粉丝</string>
     <string name="net_error">服务器开小差了，要重试吗？</string>
     <string name="new_series_update">新番更新表</string>

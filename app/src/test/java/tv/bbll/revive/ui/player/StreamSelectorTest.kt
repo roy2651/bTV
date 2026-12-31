@@ -2,82 +2,118 @@ package tv.bbll.revive.ui.player
 
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
-import tv.bbll.revive.model.player.DashInfoModel
-import tv.bbll.revive.model.player.DashMediaModel
+import tv.bbll.revive.model.player.PlayInfoModel
+
+internal val capableTv = VodDevice(3840, dolbyVision = true, hdr = true,
+    videoSupport = { VideoSupport.HARDWARE }, audioSupport = { true })
 
 class StreamSelectorTest {
+    private fun info(json: String) = Gson().fromJson(json, PlayInfoModel::class.java)
 
-    private val gson = Gson()
+    private fun select(
+        data: PlayInfoModel,
+        choice: SourceChoice = SourceChoice(),
+        device: VodDevice = capableTv,
+        codec: String = "HEVC"
+    ) = StreamSelector.select(data, choice, codec, device)
 
-    private fun media(id: Int, codecid: Int, codecs: String, bw: Int = 1000): DashMediaModel {
-        val json = """{"id":$id,"codecid":$codecid,"codecs":"$codecs","bandwidth":$bw,"base_url":"https://example.com/$id/$codecs"}"""
-        return gson.fromJson(json, DashMediaModel::class.java)
+    @Test fun codecPreferenceAppliesWithinTheBestAvailableTier() {
+        val data = info("""{"dash":{"video":[
+            {"id":80,"codecid":7,"baseUrl":"v1"},{"id":80,"codecid":12,"baseUrl":"v2"},
+            {"id":80,"codecid":13,"baseUrl":"v3"},{"id":64,"codecid":7,"baseUrl":"v4"}
+        ]}}""")
+        assertEquals(13, select(data, codec = "AV1")?.video?.codecid)
+        assertEquals(7, select(data, SourceChoice(80), codec = "AVC")?.video?.codecid)
+        assertEquals(7, select(data, SourceChoice(64))?.video?.codecid)
+        val noHevc = capableTv.copy(videoSupport = {
+            if (it.codecid == 12) VideoSupport.NONE else VideoSupport.HARDWARE
+        })
+        assertEquals(80, select(data, device = noHevc)?.quality)
+        assertFalse(80 in select(data, device = noHevc)!!.unsupportedQualities)
     }
 
-    @Test
-    fun selectVideoStream_matchesPreferredCodecAndFallsBackDownward() {
-        val videos = listOf(
-            media(80, 7, "avc1.640028"),
-            media(80, 12, "hev1.1.6.L120.90"),
-            media(80, 13, "av01.0.08M.08"),
-            media(64, 7, "avc1.64001F")
-        )
-
-        // Request 4K (120) which is absent -> falls back to 80 with AV1
-        val av1 = StreamSelector.selectVideoStream(videos, preferredQuality = 120, preferredCodec = "AV1")
-        assertNotNull(av1)
-        assertEquals(80, av1!!.id)
-        assertEquals(13, av1.codecid)
-
-        // Request 80 with AVC -> picks AVC
-        val avc = StreamSelector.selectVideoStream(videos, preferredQuality = 80, preferredCodec = "AVC")
-        assertEquals(7, avc!!.codecid)
-
-        // Request 64 with HEVC (not available at 64) -> falls back to available 64 stream
-        val fallback = StreamSelector.selectVideoStream(videos, preferredQuality = 64, preferredCodec = "HEVC")
-        assertEquals(64, fallback!!.id)
-        assertEquals(7, fallback.codecid)
+    @Test fun advertisedPremiumTiersCannotRaiseAccountLimits() {
+        val data = info("""{"quality":126,"accept_quality":[126,120,80,64],
+            "dash":{"video":[null,{"id":120,"baseUrl":" "},{"id":80,"backupUrl":["hd"]},
+                {"id":64,"baseUrl":"sd"}],"dolby":{"type":2,"audio":null},"flac":{"display":true}}}""")
+        val full = select(data)!!
+        assertEquals(80, full.quality)
+        assertEquals(emptyList<AudioTrack>(), full.audioTracks)
+        assertNull(select(data, SourceChoice(120)))
     }
 
-    @Test
-    fun invalidAudioTracksFallBackToPlayableAudio() {
-        val dash = gson.fromJson("""{
-            "audio":[null,{"id":30280,"baseUrl":" "},{"id":30232,"backup_url":[null,"https://a/132"]}],
-            "dolby":{"audio":[null,{"id":30250}]},
-            "flac":{"audio":{"id":30251,"base_url":null}}
-        }""", DashInfoModel::class.java)
-        for (preference in listOf("Hi-Res", "杜比全景声", "192Kbps")) {
-            assertEquals(30232, StreamSelector.selectAudioStream(dash, preference)?.id)
+    @Test fun highestQualityRequiresBothDisplayAndDecoderSupport() {
+        val data = info("""{"dash":{"video":[
+            {"id":127,"base_url":"8k"},{"id":126,"base_url":"dv","width":3840,"height":1600},
+            {"id":125,"base_url":"hdr"},{"id":120,"base_url":"uhd","frameRate":"60000/1001"},
+            {"id":116,"base_url":"fps"},{"id":80,"base_url":"hd"}
+        ]}}""")
+        assertEquals(127, select(data, device = capableTv.copy(displayWidth = 7680))?.quality)
+        assertEquals(126, select(data)?.quality)
+        val noDolby = capableTv.copy(dolbyVision = false)
+        assertEquals(125, select(data, device = noDolby)?.quality)
+        val sdr = noDolby.copy(hdr = false)
+        assertEquals(120, select(data, device = sdr)?.quality)
+        assertEquals("60000/1001", select(data, device = sdr)?.video?.frame_rate)
+        assertNull(select(data, SourceChoice(126), sdr))
+        assertEquals(116, select(data, device = sdr.copy(displayWidth = 1920))?.quality)
+        val limited = sdr.copy(videoSupport = { if (it.id > 80) VideoSupport.NONE else VideoSupport.HARDWARE })
+        assertEquals(80, select(data, device = limited)?.quality)
+        assertNull(select(data, SourceChoice(120), limited))
+    }
+
+    @Test fun invalidAndDuplicateAudioTracksAreExcluded() {
+        val data = info("""{"dash":{"video":[{"id":80,"base_url":"v"}],
+            "audio":[null,{"id":30280,"baseUrl":" "},{"id":30232,"backup_url":[null,"132"]},
+                {"id":30232,"baseUrl":"another"}],
+            "dolby":{"audio":[null,{"id":30250}]},"flac":{"audio":{"id":30251,"base_url":null}}
+        }}""")
+        val streams = select(data)!!
+        assertEquals(listOf(30232), streams.audioTracks.map { it.id })
+        assertEquals("AAC 132K", streams.audio?.label)
+        assertNull(select(data, SourceChoice(audioId = 30250)))
+    }
+
+    @Test fun manualAudioIsIndependentAndAutomaticAudioFallsBackToPlayableTracks() {
+        val data = info("""{"dash":{
+            "video":[{"id":120,"baseUrl":"v"},{"id":80,"baseUrl":"s"}],
+            "audio":[{"id":30216,"bandwidth":64000,"baseUrl":"64"},
+                     {"id":30232,"bandwidth":132000,"baseUrl":"132"},
+                     {"id":30280,"bandwidth":192000,"baseUrl":"192"}],
+            "dolby":{"type":2,"audio":[{"id":30250,"codecs":"ec+3","baseUrl":"d"}]},
+            "flac":{"display":true,"audio":{"id":30251,"baseUrl":"f"}}
+        }}""")
+        assertEquals("杜比全景声", select(data)?.audio?.label)
+        for (id in listOf(30250, 30251, 30280, 30232, 30216)) {
+            val manual = select(data, SourceChoice(80, id))!!
+            assertEquals(id, manual.audio?.id)
+            assertEquals(80, manual.quality)
         }
+        val lossless = capableTv.copy(audioSupport = { it == AudioKind.AAC || it == AudioKind.FLAC })
+        assertEquals(30251, select(data, device = lossless)?.audio?.id)
+        val stereo = capableTv.copy(audioSupport = { it == AudioKind.AAC })
+        assertEquals(30280, select(data, device = stereo)?.audio?.id)
+        assertNull(select(data, SourceChoice(audioId = 30251), stereo))
     }
 
-    @Test
-    fun selectAudioStream_matchesBitrateAndDolbyFlac() {
-        val dashJson = """
-            {
-              "audio": [
-                {"id": 30216, "bandwidth": 64000, "base_url": "https://a/64"},
-                {"id": 30232, "bandwidth": 132000, "base_url": "https://a/132"},
-                {"id": 30280, "bandwidth": 192000, "base_url": "https://a/192"}
-              ],
-              "dolby": {
-                "type": 2,
-                "audio": [{"id": 30250, "bandwidth": 384000, "base_url": "https://a/dolby"}]
-              },
-              "flac": {
-                "display": true,
-                "audio": {"id": 30251, "bandwidth": 960000, "base_url": "https://a/flac"}
-              }
-            }
-        """.trimIndent()
-        val dash = gson.fromJson(dashJson, DashInfoModel::class.java)
+    @Test fun eac3IsNotAdvertisedAsAtmosAndAlwaysRequiresAudioSupport() {
+        val data = info("""{"dash":{"video":[{"id":80,"baseUrl":"v"}],
+            "dolby":{"type":2,"audio":[{"id":30250,"codecs":"ec-3","baseUrl":"d"}]},
+            "audio":[{"id":30250,"baseUrl":"dup"},{"id":30280,"baseUrl":"aac"}]}}""")
+        assertEquals("杜比音频", select(data)?.audio?.label)
+        val stereo = capableTv.copy(audioSupport = { it == AudioKind.AAC })
+        assertEquals(30280, select(data, device = stereo)?.audio?.id)
+        assertNull(select(data, SourceChoice(audioId = 30250), stereo))
+    }
 
-        assertEquals(30251, StreamSelector.selectAudioStream(dash, "Hi-Res")?.id)
-        assertEquals(30250, StreamSelector.selectAudioStream(dash, "杜比全景声")?.id)
-        assertEquals(30280, StreamSelector.selectAudioStream(dash, "192Kbps")?.id)
-        assertEquals(30232, StreamSelector.selectAudioStream(dash, "132Kbps")?.id)
-        assertEquals(30216, StreamSelector.selectAudioStream(dash, "64Kbps")?.id)
+    @Test fun singleUrlShowsOnlyActualQualityWithNoInventedAudio() {
+        val data = info("""{"quality":32,"durl":[{"url":"sd"}],"accept_quality":[120,80,32]}""")
+        assertEquals(32, select(data)?.quality)
+        assertNull(select(data)?.audio)
+        assertNull(select(data, SourceChoice(120)))
+        assertNull(select(data, SourceChoice(audioId = 30280)))
     }
 }

@@ -10,7 +10,6 @@ import androidx.media3.exoplayer.source.MediaSource
 import tv.bbll.revive.network.LiveSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import tv.bbll.revive.model.player.DashMediaModel
 import tv.bbll.revive.model.player.PlayInfoModel
 
 /**
@@ -21,16 +20,13 @@ object PlayerMediaSourceBuilder {
 
     data class BuiltSource(
         val mediaSource: MediaSource,
-        val debugSummary: String,
-        val quality: Int
+        val debugSummary: String
     )
 
-    fun buildVodSource(
+    internal fun buildVodSource(
         info: PlayInfoModel,
         userAgent: String,
-        selectedQuality: Int,
-        preferredCodec: String,
-        preferredAudioQuality: String
+        streams: VodStreams
     ): BuiltSource? {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent)
@@ -41,16 +37,10 @@ object PlayerMediaSourceBuilder {
                 )
             )
 
-        val dash = info.dash
-        val videos = info.playableVideos()
-        if (dash != null && videos.isNotEmpty()) {
-            val videoStream: DashMediaModel = StreamSelector.selectVideoStream(
-                videos,
-                selectedQuality,
-                preferredCodec
-            ) ?: return null
+        val videoStream = streams.video
+        if (videoStream != null) {
             val videoUrl = videoStream.playableURLs().first()
-            val audioStream = StreamSelector.selectAudioStream(dash, preferredAudioQuality)
+            val audioStream = streams.audio?.media
             val videoSource = ProgressiveMediaSource.Factory(httpFactory)
                 .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
 
@@ -63,14 +53,14 @@ object PlayerMediaSourceBuilder {
                 videoSource
             }
             val debug = "DASH ${videoStream.width}x${videoStream.height} ${videoStream.codecs} / audio=${audioStream?.id ?: 0}"
-            return BuiltSource(source, debug, videoStream.id)
+            return BuiltSource(source, debug)
         }
 
         val url = info.durl?.firstOrNull()?.url
         if (!url.isNullOrBlank()) {
             val source = ProgressiveMediaSource.Factory(httpFactory)
                 .createMediaSource(MediaItem.fromUri(Uri.parse(url)))
-            return BuiltSource(source, "DURL qn=${info.quality}", info.quality)
+            return BuiltSource(source, "DURL qn=${info.quality}")
         }
         return null
     }

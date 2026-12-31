@@ -298,8 +298,8 @@ class MyPlayerSettingView @JvmOverloads constructor(
         }
     }
 
-    fun dismissPage(title: String) {
-        if (visibility == View.VISIBLE && currentTitle == title) hide()
+    fun dismissPage(vararg titles: String) {
+        if (visibility == View.VISIBLE && currentTitle in titles) hide()
     }
 
     fun hide() {

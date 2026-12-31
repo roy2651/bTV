@@ -48,14 +48,6 @@ class AppPreferences(private val context: Context) {
         get() = PrefUtil.getString(context, KEY_IGNORED_UPDATE_TAG, "")
         set(value) = PrefUtil.putString(context, KEY_IGNORED_UPDATE_TAG, value)
 
-    var defaultQuality: Int
-        get() = PrefUtil.getInt(context, KEY_DEFAULT_QUALITY, 80)
-        set(value) = PrefUtil.putInt(context, KEY_DEFAULT_QUALITY, value)
-
-    var defaultAudioQuality: String
-        get() = PrefUtil.getString(context, KEY_DEFAULT_AUDIO_QUALITY, "192Kbps")
-        set(value) = PrefUtil.putString(context, KEY_DEFAULT_AUDIO_QUALITY, value)
-
     var defaultPlaySpeed: Float
         get() = PrefUtil.getFloat(context, KEY_DEFAULT_PLAY_SPEED, 1.0f)
         set(value) = PrefUtil.putFloat(context, KEY_DEFAULT_PLAY_SPEED, value)
@@ -240,6 +232,7 @@ class AppPreferences(private val context: Context) {
         const val KEY_FULL_SCREEN = "fullScreenMode"
         const val KEY_AUTO_CHECK_UPDATE = "autoCheckUpdate"
         const val KEY_IGNORED_UPDATE_TAG = "ignoredUpdateTag"
+        // Reserved legacy keys. The player now selects tracks per video.
         const val KEY_DEFAULT_QUALITY = "defaultQuality"
         const val KEY_DEFAULT_AUDIO_QUALITY = "defaultAudioQuality"
         const val KEY_DEFAULT_PLAY_SPEED = "defaultPlaySpeed"
