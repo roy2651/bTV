@@ -8,6 +8,13 @@ import com.google.gson.annotations.SerializedName;
 /* JADX INFO: loaded from: classes.dex */
 public final class SearchResponseWrapper implements Serializable {
 
+    @SerializedName("v_voucher")
+    private String verification;
+
+    public boolean needsVerification() {
+        return verification != null && !verification.isEmpty();
+    }
+
     @SerializedName("numPages")
     private int numPages;
 

@@ -1286,7 +1286,7 @@ public final class NetworkManager {
         });
     }
 
-    public final void searchByTypeWbi(SearchType searchType, String keyword, int i4, String order, final NetResultCallback<BaseResponse<SearchResponseWrapper>> callback) {
+    public final void searchByTypeWbi(SearchType searchType, String keyword, int i4, String order, int duration, int zone, int days, final NetResultCallback<BaseResponse<SearchResponseWrapper>> callback) {
         Intrinsics.checkNotNullParameter(searchType, "searchType");
         Intrinsics.checkNotNullParameter(keyword, "keyword");
         Intrinsics.checkNotNullParameter(order, "order");
@@ -1296,8 +1296,13 @@ public final class NetworkManager {
         map.put("keyword", keyword);
         map.put("order", order);
         map.put("web_location", "1430654");
-        map.put("duration", "0");
-        map.put("tids", "0");
+        map.put("duration", String.valueOf(duration));
+        map.put("tids", String.valueOf(zone));
+        if (days > 0) {
+            long end = System.currentTimeMillis() / 1000L;
+            map.put("pubtime_begin_s", String.valueOf(end - days * 86400L));
+            map.put("pubtime_end_s", String.valueOf(end));
+        }
         map.put("page", String.valueOf(i4));
         map.put("page_size", "20");
         map.put("platform", "pc");

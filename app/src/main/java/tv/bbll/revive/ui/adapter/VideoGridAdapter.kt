@@ -1,6 +1,8 @@
 package tv.bbll.revive.ui.adapter
 
 import android.graphics.Outline
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -44,18 +46,62 @@ data class MediaCardItem(
     val upMid: String = "",
     val feedId: FeedEntryId? = null,
     val roomId: Long = 0L,
-    val pubTimestampSec: Long = 0L
+    val watched: Boolean = false,
+    val badge: String = "",
+    val pubTimestampSec: Long = 0L,
+    val progressPercent: Int = 0,
+    val partCount: Int = 0
 ) {
     val isLive: Boolean get() = kind == MediaKind.LIVE
+    internal val seasonCard get() = seasonId > 0 && (epId == 0L || feedId is FeedEntryId.Following)
+
+    internal fun progressEntry(history: List<tv.bbll.revive.model.WatchEntry>): tv.bbll.revive.model.WatchEntry? {
+        if (kind != MediaKind.PGC && kind != MediaKind.VIDEO) return null
+        val fromHistory = feedId is FeedEntryId.History
+        return history.firstOrNull {
+            it.matches(aid, bvid, if (seasonCard) 0 else epId, seasonId, if (fromHistory) cid else 0) &&
+                (!fromHistory || it.time >= pubTimestampSec)
+        }
+    }
+
+    // Watch-later deletion removes the entire upload, even if only one part finished.
+    internal fun canClearFromLater(history: List<tv.bbll.revive.model.WatchEntry>) =
+        feedId is FeedEntryId.WatchLater && kind == MediaKind.VIDEO && watched && partCount == 1 &&
+            history.none { it.matches(aid, bvid) && !it.finished }
 }
 
 class VideoGridAdapter(
     private val itemWidthPx: Int = 0,
     private val onLongClick: ((MediaCardItem) -> Boolean)? = null,
     private val onClick: (MediaCardItem) -> Unit
-) : RecyclerView.Adapter<VideoGridAdapter.VH>() {
+) : RecyclerView.Adapter<VideoGridAdapter.VH>(), KoinComponent {
+    private val library: tv.bbll.revive.data.WatchLibrary by inject()
 
     private val items = mutableListOf<MediaCardItem>()
+
+    fun snapshot() = items.toList()
+
+    fun refreshProgress(grid: RecyclerView) {
+        for (i in 0 until grid.childCount) {
+            val holder = grid.getChildViewHolder(grid.getChildAt(i)) as? VH ?: continue
+            items.getOrNull(holder.bindingAdapterPosition)?.let { progress(holder, it) }
+        }
+    }
+
+    private fun progress(holder: VH, item: MediaCardItem) {
+        val mark = item.progressEntry(library.history())
+        val done = mark?.finished ?: item.watched
+        holder.bar.progress = mark?.percent ?: if (done) 100 else item.progressPercent
+        holder.bar.visibility = if (holder.bar.progress > 0) View.VISIBLE else View.GONE
+        val watchedLabel = when {
+            !done -> null
+            item.seasonCard -> "本集已看完"
+            item.partCount > 1 -> "本 P 已看完"
+            else -> "已看完"
+        }
+        holder.badge.text = listOfNotNull(item.badge.takeIf { it.isNotEmpty() }, watchedLabel).joinToString(" · ")
+        holder.badge.visibility = if (holder.badge.text.isBlank()) View.GONE else View.VISIBLE
+    }
 
     fun removeItem(id: FeedEntryId): Int {
         val position = items.removeById(id)
@@ -99,6 +145,7 @@ class VideoGridAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
+        progress(holder, item)
         holder.title.text = item.title
         holder.owner.text = if (item.pubTimeText.isNotEmpty() && item.upName.isNotEmpty()) {
             "${item.upName} · ${item.pubTimeText}"
@@ -168,6 +215,8 @@ class VideoGridAdapter(
                 cover.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
             }
         }
+        val bar: android.widget.ProgressBar = itemView.findViewById(R.id.progressBar)
+        val badge: android.widget.TextView = itemView.findViewById(R.id.card_status)
         val image: AppCompatImageView = itemView.findViewById(R.id.imageView)
         val title: AppCompatTextView = itemView.findViewById(R.id.textView)
         val owner: AppCompatTextView = itemView.findViewById(R.id.textView_owner)

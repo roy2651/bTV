@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.core.text.HtmlCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -29,6 +30,9 @@ import tv.bbll.revive.R
 import tv.bbll.revive.data.prefs.AppPreferences
 import tv.bbll.revive.data.prefs.SearchHistoryStore
 import tv.bbll.revive.model.search.SearchType
+import tv.bbll.revive.network.ShareTarget
+import tv.bbll.revive.ui.MainActivity
+import tv.bbll.revive.ui.dialog.TvDialogs
 import tv.bbll.revive.network.BiliExtApi
 import tv.bbll.revive.network.LanSearchServer
 import tv.bbll.revive.network.NetResultCallback
@@ -74,6 +78,10 @@ class SearchFragment : Fragment() {
 
     private var currentKeyword: String = ""
     private var currentSearchType: SearchType = SearchType.Video
+    private var directJob: Job? = null
+    private var duration = 0
+    private var zone = 0
+    private var days = 0
     private var currentOrderIndex: Int = 0
     private val searchOrders = listOf(
         "totalrank" to "综合排序",
@@ -167,14 +175,8 @@ class SearchFragment : Fragment() {
             }
         })
 
-        orderText.text = searchOrders[currentOrderIndex].second
-        orderButton.setOnClickListener {
-            currentOrderIndex = (currentOrderIndex + 1) % searchOrders.size
-            orderText.text = searchOrders[currentOrderIndex].second
-            if (currentKeyword.isNotEmpty()) {
-                performSearch(currentKeyword, append = false)
-            }
-        }
+        orderText.text = "排序筛选"
+        orderButton.setOnClickListener { filters() }
 
         val dp = resources.displayMetrics.density
         val grid = GridLayoutManager(requireContext(), 4)
@@ -194,7 +196,7 @@ class SearchFragment : Fragment() {
             setPadding((16f * dp).toInt(), (8f * dp).toInt(), (16f * dp).toInt(), (28f * dp).toInt())
             clipToPadding = false
         }
-        resultAdapter = VideoGridAdapter { item -> openMediaCard(item, pgcLauncher) }
+        resultAdapter = VideoGridAdapter(onLongClick = { videoActions(it) }) { item -> openMediaCard(item, pgcLauncher) }
         resultRecyclerView.adapter = resultAdapter
         resultContainer.addView(resultRecyclerView)
         paging = GridPaging(resultRecyclerView) { performSearch(currentKeyword, append = true) }
@@ -252,8 +254,11 @@ class SearchFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
+                directJob?.cancel()
+                pgcLauncher.cancelPending()
                 val term = s?.toString()?.trim().orEmpty()
                 pendingSuggestRunnable?.let { mainHandler.removeCallbacks(it) }
+                if (ShareTarget.hasLink(term)) return
                 if (term.isEmpty()) {
                     showHistoryInCenter()
                     return
@@ -315,9 +320,9 @@ class SearchFragment : Fragment() {
                 getHotWords = { hotKeywords.toList() },
                 getHistory = { searchHistory.toList() },
                 onSearchSubmit = { kw ->
-                    if (!isAdded) return@LanSearchServer
+                    if (view == null || !isResumed || parentFragmentManager.backStackEntryCount > 0) return@LanSearchServer
                     editText.setText(kw)
-                    editText.setSelection(kw.length)
+                    editText.setSelection(editText.length())
                     performSearch(kw, append = false)
                 },
                 onHistoryDelete = { kw ->
@@ -447,7 +452,62 @@ class SearchFragment : Fragment() {
         })
     }
 
+    private fun filters() {
+        val durations = listOf("不限时长", "10 分钟以内", "10–30 分钟", "30–60 分钟", "60 分钟以上")
+        val dates = listOf(0, 1, 7, 30, 90, 365)
+        val zones = linkedMapOf(0 to "全部分区", 1 to "动画", 3 to "音乐", 4 to "游戏", 5 to "娱乐", 11 to "电视剧",
+            13 to "番剧", 23 to "电影", 36 to "知识", 129 to "舞蹈", 160 to "生活", 181 to "影视", 188 to "科技", 211 to "美食", 234 to "运动")
+        fun apply() {
+            orderText.text = if (duration + zone + days + currentOrderIndex > 0) "筛选中" else "排序筛选"
+            performSearch(currentKeyword, false)
+        }
+        fun pick(title: String, list: List<String>, index: Int, save: (Int) -> Unit) =
+            TvDialogs.showOptionList(requireContext(), title, list, index) { save(it); apply() }
+        fun date(value: Int) = if (value == 0) "不限日期" else "近 $value 天"
+        actions("排序与筛选", listOf(
+            "排序    ${searchOrders[currentOrderIndex].second}" to {
+                pick("排序", searchOrders.map { it.second }, currentOrderIndex) { currentOrderIndex = it }
+            },
+            "时长    ${durations[duration]}" to { pick("视频时长", durations, duration) { duration = it } },
+            "发布    ${date(days)}" to { pick("发布日期", dates.map(::date), dates.indexOf(days)) { days = dates[it] } },
+            "分区    ${zones[zone]}" to { pick("分区", zones.values.toList(), zones.keys.indexOf(zone)) { zone = zones.keys.elementAt(it) } },
+            "清除筛选" to { duration = 0; zone = 0; days = 0; currentOrderIndex = 0; apply() }
+        ))
+    }
+
+    private fun directSearch(input: String): Boolean {
+        directJob?.cancel()
+        val target = ShareTarget.parse(input)
+        if (target == null) {
+            if (!ShareTarget.hasLink(input)) return false
+            notice("仅支持哔哩哔哩视频、剧集、直播或个人空间链接")
+            return true
+        }
+        pgcLauncher.cancelPending()
+        pagination.reset()
+        suggestJob?.cancel()
+        val host = activity as? MainActivity ?: return true
+        val stack = host.supportFragmentManager.backStackEntryCount
+        directJob = viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.lifecycle.withResumed { }
+            val resolved = ShareTarget.resolve(target)
+            if (!isResumed || host.supportFragmentManager.isStateSaved || stack != host.supportFragmentManager.backStackEntryCount) return@launch
+            if (resolved == null) return@launch notice("无法解析分享链接，请输入 BV 或 AV 号")
+            val id = resolved.id
+            when (resolved.kind) {
+                "bv" -> host.openVideoPlayer(id)
+                "av" -> host.openVideoPlayer("", id.toLong())
+                "uid" -> host.openUpSpace(id, "UID $id")
+                "live" -> host.openLivePlayer(id.toLong(), "直播间 $id")
+                "ep" -> pgcLauncher.open(0, "", id.toLong())
+                "ss" -> pgcLauncher.open(id.toLong(), "")
+            }
+        }
+        return true
+    }
+
     private fun performSearch(keyword: String, append: Boolean) {
+        if (!append && directSearch(keyword)) return
         if (keyword.isEmpty()) return
         val request = pagination.begin(append) ?: return
         paging.loading(append)
@@ -478,12 +538,16 @@ class SearchFragment : Fragment() {
             keyword,
             request.page,
             orderParam,
+            if (requestType == SearchType.Video) duration else 0,
+            if (requestType == SearchType.Video) zone else 0,
+            if (requestType == SearchType.Video) days else 0,
             object : NetResultCallback<BaseResponse<SearchResponseWrapper>> {
                 override fun onResponse(response: BaseResponse<SearchResponseWrapper>?) {
                     val rawList = response?.data?.result.orEmpty()
                     if (response == null) return fail("搜索服务暂不可用")
                     if (response.code != 0) return fail("搜索受限 (${response.code}): ${response.message.orEmpty()}")
                     val data = response.data ?: return fail("没有收到搜索结果")
+                    if (data.needsVerification()) return fail("平台要求验证，请先登录或稍后重试")
                     val hasMore = if (data.numPages > 0) request.page < data.numPages else rawList.size >= 15
                     if (!pagination.accept(request, hasMore && rawList.isNotEmpty()) || view == null) return
                     val items = rawList.map { s ->

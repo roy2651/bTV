@@ -230,7 +230,7 @@ class SettingsFragment : Fragment() {
         currentIndex: Int,
         onSelected: (Int) -> Unit
     ) {
-        TvDialogs.showOptionList(requireContext(), title, options, currentIndex, onSelected)
+        TvDialogs.showOptionList(requireContext(), title, options, currentIndex, onSelected = onSelected)
     }
 
     private fun showBooleanOptionDialog(

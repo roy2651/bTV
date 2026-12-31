@@ -110,7 +110,7 @@ object ContinuationPlanner {
         val seasonTitle = pgcDetail.season_title.orEmpty()
         val combined = mutableListOf<NextAction.PlayPgcEpisode>()
         pgcDetail.episodes.orEmpty().filterNotNull().forEach { ep ->
-            if (ep.id <= 0L) return@forEach
+            if (ep.id <= 0L || (!includePvSections && ep.badge in setOf("预告", "花絮", "PV"))) return@forEach
             val epTitle = listOfNotNull(ep.title, ep.long_title)
                 .filter { it.isNotBlank() }.distinct().joinToString(" ").ifEmpty { "第 ${combined.size + 1} 集" }
             combined.add(

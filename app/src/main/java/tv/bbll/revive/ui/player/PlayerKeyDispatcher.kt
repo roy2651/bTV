@@ -21,6 +21,7 @@ class PlayerKeyDispatcher(
     private val onTogglePlayPause: () -> Unit,
     private val onOpenSettingsMenu: () -> Unit,
     private val onToggleRelated: () -> Unit,
+    private val onChannel: (Int) -> Unit,
     private val onSmoothSeek: (deltaSec: Int) -> Unit
 ) {
 
@@ -50,6 +51,22 @@ class PlayerKeyDispatcher(
             ctrl.resetAutoHide()
         }
         val isLive = isLiveProvider()
+
+        if (isLive && !ctrl.isControllerVisible()) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    if (event.repeatCount == 0) onChannel(if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                        event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) -1 else 1)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!onRetryFailedPlayback()) ctrl.show(preferTopMetadata = false)
+                    return true
+                }
+            }
+        }
 
         return when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {

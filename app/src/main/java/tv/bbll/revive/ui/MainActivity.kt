@@ -18,6 +18,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,6 +51,7 @@ import java.lang.ref.WeakReference
 
 class MainActivity : AppCompatActivity() {
 
+    internal val library: tv.bbll.revive.data.WatchLibrary by inject()
     private val networkManager: NetworkManager by inject()
     private val biliExtApi: BiliExtApi by inject()
     private val appState: AppState by inject()
@@ -110,6 +112,10 @@ class MainActivity : AppCompatActivity() {
             onAvatarChanged = { avatar -> tabBarView.updateAvatar(avatar) },
             onOpenSignIn = { openSignIn() },
             onAccountSwitched = {
+                library.invalidateSession()
+                if (!supportFragmentManager.isStateSaved && supportFragmentManager.backStackEntryCount > 0) {
+                    supportFragmentManager.popBackStack(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
+                }
                 val targetTab = activeTab ?: TabBarView.Tab.HOME
                 // Recreate the entire pager on a user change, including offscreen feeds.
                 activeTab = null
@@ -117,6 +123,7 @@ class MainActivity : AppCompatActivity() {
                 handleTabSelection(targetTab)
             },
             onSignedOutComplete = {
+                library.invalidateSession()
                 activeTab = TabBarView.Tab.HOME
                 tabBarView.selectTab(TabBarView.Tab.HOME)
                 showMainFragment(HomeFragment())
@@ -200,7 +207,15 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             appPrefs.enforceCacheLimit(cacheDir)
         }
+        library.changes.observe(this) {
+            (rootLayout as android.view.ViewGroup).descendants.filterIsInstance<androidx.recyclerview.widget.RecyclerView>().forEach {
+                (it.adapter as? tv.bbll.revive.ui.adapter.VideoGridAdapter)?.refreshProgress(it)
+            }
+        }
         accountSessionController.initSession()
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { watchLiveAlerts() }
+        }
         castManager.attachBridge(mainCastBridge)
         castManager.startIfEnabled()
 
@@ -209,6 +224,41 @@ class MainActivity : AppCompatActivity() {
                 handleBackNavigation()
             }
         })
+    }
+
+    private suspend fun watchLiveAlerts() {
+        var owner = 0L
+        var previous: Set<Long>? = null
+        while (true) {
+            if (!library.reminders) {
+                previous = null
+                kotlinx.coroutines.delay(10_000)
+                continue
+            }
+            if (owner != library.owner) {
+                previous = null
+                owner = library.owner
+            }
+            val rooms = linkedMapOf<Long, String>()
+            var valid = true
+            for (page in 1..3) {
+                val result = biliExtApi.followingLive(page)
+                if (result.needsLogin || result.error != null || owner != library.owner || !library.reminders) {
+                    valid = false
+                    break
+                }
+                val more = result.hasMoreLiveRooms(rooms.keys)
+                result.rooms.forEach { rooms[it.roomid] = it.uname.orEmpty().ifBlank { it.title.orEmpty() } }
+                if (!more) break
+            }
+            if (valid) {
+                val added = rooms.keys - (previous ?: rooms.keys)
+                if (added.isNotEmpty()) android.widget.Toast.makeText(this,
+                    added.take(3).joinToString("、") { rooms[it].orEmpty() } + " 开播了", android.widget.Toast.LENGTH_LONG).show()
+                previous = rooms.keys.toSet()
+            }
+            kotlinx.coroutines.delay(120_000)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -220,6 +270,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResumeFragments() {
         super.onResumeFragments()
         mainCastBridge.onHostResumed()
+        if (supportFragmentManager.findFragmentByTag(TAG_PLAYER) == null) library.sync(networkManager) {}
     }
 
     override fun onDestroy() {
@@ -532,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                 if (item.isLive) {
                     openLivePlayer(item.roomId, item.title, item.upName, item.upMid)
                 } else {
-                    openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, bypassDetail = true)
+                    openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, bypassDetail = true, preferLatestPart = true)
                 }
             },
             onOpenFollowing = if (isSelfProfile) {
@@ -580,14 +631,20 @@ class MainActivity : AppCompatActivity() {
         title: String = "",
         upName: String = "",
         resumeSec: Long = 0L,
-        bypassDetail: Boolean = false
+        bypassDetail: Boolean = false,
+        laterQueue: List<tv.bbll.revive.ui.adapter.MediaCardItem>? = null,
+        preferLatestPart: Boolean = !bypassDetail
     ) {
         saveFocusBeforeOverlay()
+        val previous = if (resumeSec == 0L) library.find(aid, bvid, cid = if (preferLatestPart) 0 else cid) else null
+        val selectedCid = previous?.cid?.takeIf { it > 0L } ?: cid
         if (!bypassDetail && appPrefs.showVideoDetail && (bvid.isNotEmpty() || aid > 0L)) {
-            openVideoDetail(bvid, aid, cid, title, upName, resumeSec)
+            openVideoDetail(bvid, aid, selectedCid, title, upName, previous?.resume ?: resumeSec)
             return
         }
-        val player = VideoPlayerFragment.forVideo(bvid, aid, cid, title, upName, resumeSec)
+        val player = VideoPlayerFragment.forVideo(bvid, aid, selectedCid,
+            title, upName, previous?.resume ?: resumeSec)
+        player.laterQueue = laterQueue
         AppLog.i("Nav", "openPlayer mode=VOD bypassDetail=$bypassDetail")
         supportFragmentManager.beginTransaction()
             .add(android.R.id.content, player, TAG_PLAYER)
@@ -613,7 +670,8 @@ class MainActivity : AppCompatActivity() {
 
     fun openPgcPlayer(epId: Long, seasonId: Long = 0L, cid: Long = 0L, aid: Long = 0L, title: String = "", resumeSec: Long = 0L) {
         saveFocusBeforeOverlay()
-        val player = VideoPlayerFragment.forPgc(epId, seasonId, cid, aid, title, resumeSec)
+        val resume = if (resumeSec != 0L) resumeSec else library.find(aid, "", epId)?.resume ?: 0
+        val player = VideoPlayerFragment.forPgc(epId, seasonId, cid, aid, title, resume)
         AppLog.i("Nav", "openPlayer mode=PGC")
         supportFragmentManager.beginTransaction()
             .add(android.R.id.content, player, TAG_PLAYER)
@@ -621,9 +679,11 @@ class MainActivity : AppCompatActivity() {
             .commit()
     }
 
-    fun openLivePlayer(roomId: Long, title: String, upName: String = "", upMid: String = "") {
+    fun openLivePlayer(roomId: Long, title: String, upName: String = "", upMid: String = "",
+                       channels: List<tv.bbll.revive.ui.adapter.MediaCardItem> = emptyList()) {
         saveFocusBeforeOverlay()
         val player = VideoPlayerFragment.forLive(roomId, title, upName, upMid)
+        player.channels = channels
         AppLog.i("Nav", "openPlayer mode=LIVE")
         supportFragmentManager.beginTransaction()
             .add(android.R.id.content, player, TAG_PLAYER)

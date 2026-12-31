@@ -29,12 +29,14 @@ class PlayerRelatedController(
     private val bvidProvider: () -> String,
     private val isHostAlive: () -> Boolean,
     private val onSelectVideo: (MediaCardItem) -> Unit,
+    private val onLongClick: (MediaCardItem) -> Boolean,
     private val onDismissToControls: () -> Unit
 ) {
 
     var cards: List<MediaCardItem> = emptyList()
         private set
     private var loaded: Boolean = false
+    private var generation = 0
     private var adapter: VideoGridAdapter? = null
 
     init {
@@ -64,18 +66,27 @@ class PlayerRelatedController(
         }
     }
 
+    fun reset() {
+        generation++
+        loaded = false
+        cards = emptyList()
+        adapter?.submitList(emptyList())
+        hide()
+    }
+
     fun preload() {
         if (isLiveProvider() || loaded) return
         val aid = aidProvider()
         val bvid = bvidProvider()
         if (aid <= 0L && bvid.isEmpty()) return
         val currentAdapter = ensureAdapter() ?: return
+        val request = ++generation
         networkManager.getRelatedVideo(
             aid.takeIf { it > 0L },
             bvid.takeIf { it.isNotEmpty() },
             object : NetResultCallback<BaseResponse<List<VideoModel>>> {
                 override fun onResponse(response: BaseResponse<List<VideoModel>>?) {
-                    if (!isHostAlive()) return
+                    if (!isHostAlive() || request != generation) return
                     val mapped = response?.data.orEmpty()
                         .filter { !it.title.isNullOrBlank() }
                         .map { MediaCardMapper.fromVideo(it) }
@@ -94,7 +105,7 @@ class PlayerRelatedController(
                         }
                         if (isVisible()) {
                             val rv = rootView.findViewById<RecyclerView>(R.id.recyclerViewRelated)
-                            rv?.post { rv.getChildAt(0)?.requestFocus() }
+                            rv?.post { if (request == generation && isVisible()) rv.getChildAt(0)?.requestFocus() }
                         }
                     }
                 }
@@ -139,7 +150,7 @@ class PlayerRelatedController(
         rv.setHasFixedSize(true)
         rv.setItemViewCacheSize(10)
         val cardWidth = (context.resources.displayMetrics.widthPixels * 0.24f).toInt()
-        val created = VideoGridAdapter(itemWidthPx = cardWidth) { item ->
+        val created = VideoGridAdapter(itemWidthPx = cardWidth, onLongClick = onLongClick) { item ->
             relatedContainer.visibility = View.GONE
             onSelectVideo(item)
         }

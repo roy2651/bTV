@@ -1,5 +1,11 @@
 package tv.bbll.revive.network
 
+import com.google.gson.JsonParser
+import tv.bbll.revive.network.GsonExt.optObj
+import tv.bbll.revive.network.GsonExt.optArr
+import tv.bbll.revive.network.GsonExt.optStr
+import tv.bbll.revive.network.GsonExt.optInt
+import tv.bbll.revive.network.GsonExt.optLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -306,8 +312,8 @@ class BiliExtApi(private val networkManager: NetworkManager) {
             url = "$host/xlive/web-room/v2/index/getRoomPlayInfo?room_id=$roomId" +
                 "&protocol=0,1&format=0,1,2&codec=0,1&qn=$quality&platform=web&ptype=8",
             referer = "https://live.bilibili.com/$roomId",
-            onHttpError = { LivePlayback(roomId, message = "获取直播地址失败（HTTP $it）", canTryLegacy = it == 404) },
-            onException = { LivePlayback(roomId, message = "直播连接失败，请检查网络") },
+            onHttpError = { LivePlayback(roomId, message = "获取直播地址失败（HTTP $it）", canTryLegacy = it == 404, retryable = it == 408 || it >= 500) },
+            onException = { LivePlayback(roomId, message = "直播连接失败，请检查网络", retryable = true) },
             onSuccess = { LivePlaybackParser.parse(it, roomId, quality.takeIf { explicitQuality }) }
         )
         if (!playback.canTryLegacy) return playback
@@ -315,8 +321,8 @@ class BiliExtApi(private val networkManager: NetworkManager) {
         return executeGet(
             url = "$host/room/v1/Room/playUrl?cid=$room&platform=web&quality=$quality",
             referer = "https://live.bilibili.com/$room",
-            onHttpError = { playback },
-            onException = { playback },
+            onHttpError = { LivePlayback(room, message = "获取直播地址失败（HTTP $it）", retryable = it == 408 || it >= 500) },
+            onException = { LivePlayback(room, message = "直播连接失败，请检查网络", retryable = true) },
             onSuccess = { LivePlaybackParser.parseLegacy(it, room) }
         )
     }
@@ -348,6 +354,33 @@ class BiliExtApi(private val networkManager: NetworkManager) {
             return mapOf("resources" to "$resourceId:$type", "media_id" to folderId.toString())
         }
     }
+
+    internal data class Folder(val id: Long, val title: String, val selected: Boolean)
+
+    internal suspend fun folders(mid: Long, aid: Long): List<Folder>? = executeGet(
+        "https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=$mid&rid=$aid&type=2",
+        onHttpError = { null }, onException = { null }
+    ) { body ->
+        val root = JsonParser.parseString(body).asJsonObject
+        root.takeIf { it.optInt("code", -1) == 0 }?.optObj("data")?.optArr("list")?.mapNotNull {
+            val f = it.asJsonObject
+            val id = f.optLong("id").takeIf { n -> n > 0 } ?: return@mapNotNull null
+            Folder(id, f.optStr("title"), f.optInt("fav_state") == 1)
+        }
+    }
+
+    internal suspend fun createFolder(title: String) = postCsrfForm(
+        "https://api.bilibili.com/x/v3/fav/folder/add", mapOf("title" to title, "privacy" to "1"))
+
+    internal suspend fun setFolders(aid: Long, add: Set<Long>, remove: Set<Long>) = postCsrfForm(
+        "https://api.bilibili.com/x/v3/fav/resource/deal", mapOf("rid" to aid.toString(), "type" to "2",
+            "add_media_ids" to add.joinToString(","), "del_media_ids" to remove.joinToString(",")))
+
+    internal suspend fun addLater(aid: Long) = postCsrfForm(
+        "https://api.bilibili.com/x/v2/history/toview/add", mapOf("aid" to aid.toString()))
+
+    internal suspend fun followSeries(id: Long, follow: Boolean) = postCsrfForm(
+        "https://api.bilibili.com/pgc/web/follow/" + if (follow) "add" else "del", mapOf("season_id" to id.toString()))
 
     suspend fun deleteLaterWatch(aid: Long): ApiOpResult = postCsrfForm(
         "https://api.bilibili.com/x/v2/history/toview/del",
@@ -461,11 +494,18 @@ class BiliExtApi(private val networkManager: NetworkManager) {
     /**
      * Fetches Bilibili CC / AI subtitle cues for a video via `x/player/wbi/v2`.
      */
-    suspend fun fetchVideoSubtitles(
+    internal suspend fun seekSheet(aid: Long, cid: Long): SeekSheet? = executeGet(
+        "https://api.bilibili.com/x/player/videoshot?aid=$aid&cid=$cid&index=1",
+        onHttpError = { null }, onException = { null }, onSuccess = SeekSheet::parse)
+
+    internal suspend fun loadCues(track: SubtitleTrack): List<SubtitleCue> = executeGet(track.url,
+        onHttpError = { emptyList() }, onException = { emptyList() }, onSuccess = BiliExtParsers::parseSubtitleCues)
+
+    internal suspend fun fetchVideoSubtitles(
         aid: Long?,
         bvid: String?,
         cid: Long
-    ): List<SubtitleCue> = withContext(Dispatchers.IO) {
+    ): List<SubtitleTrack> = withContext(Dispatchers.IO) {
         if (cid <= 0L) return@withContext emptyList()
         try {
             val params = LinkedHashMap<String, String>()
@@ -473,13 +513,8 @@ class BiliExtApi(private val networkManager: NetworkManager) {
             if (!bvid.isNullOrEmpty()) params["bvid"] = bvid
             params["cid"] = cid.toString()
             val req = Request.Builder().url(buildWbiUrl("https://api.bilibili.com/x/player/wbi/v2", params)).build()
-            val subUrl = client.newCall(req).execute().use { resp ->
-                BiliExtParsers.parseSubtitleListUrl(resp.body?.string().orEmpty())
-            }
-            if (subUrl.isEmpty()) return@withContext emptyList()
-            val subReq = Request.Builder().url(subUrl).build()
-            client.newCall(subReq).execute().use { resp ->
-                BiliExtParsers.parseSubtitleCues(resp.body?.string().orEmpty())
+            client.newCall(req).execute().use { resp ->
+                subtitleTracks(resp.body?.string().orEmpty())
             }
         } catch (e: CancellationException) {
             throw e

@@ -59,6 +59,7 @@ internal class MainAccountSessionController(
         networkManager.getUserDetailInfo(object : NetResultCallback<BaseResponse<UserDetailInfoModel>> {
             override fun onResponse(response: BaseResponse<UserDetailInfoModel>?) {
                 if (!isCurrent()) return
+                val previousMid = appState.userMid
                 val info = response?.data
                 if (info?.wbi_img != null) {
                     networkManager.setWbiInfo(info.wbi_img)
@@ -82,6 +83,10 @@ internal class MainAccountSessionController(
                 }
                 if (!isCurrent()) return
                 onAvatarChanged(appState.avatar)
+                if (previousMid > 0L && previousMid != appState.userMid) {
+                    session.changed()
+                    onAccountSwitched()
+                }
                 onDone?.invoke()
             }
 
@@ -139,9 +144,7 @@ internal class MainAccountSessionController(
     fun restorePendingAccount(silent: Boolean): Boolean {
         val acc = session.takePending(accountManager.listAccounts()) ?: return false
         applyAccountSnapshot(acc)
-        refreshUserProfile {
-            if (!appState.isLogin) onAccountSwitched()
-        }
+        refreshUserProfile()
         if (!silent) {
             Toast.makeText(
                 context,
@@ -172,9 +175,7 @@ internal class MainAccountSessionController(
         ).show()
         // Detach the old account's feeds before the profile lookup can block on the network.
         onAccountSwitched()
-        refreshUserProfile {
-            if (!appState.isLogin) onAccountSwitched()
-        }
+        refreshUserProfile()
     }
 
     private fun applyAccountSnapshot(target: AccountManager.SavedAccount) {

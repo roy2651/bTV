@@ -8,6 +8,7 @@ import com.google.gson.annotations.SerializedName;
 /* JADX INFO: loaded from: classes.dex */
 public final class EpisodeModel implements Serializable {
 
+    public com.google.gson.JsonObject rights;
     @SerializedName("aid")
     private long aid;
 

@@ -26,9 +26,14 @@ object PlayerMediaSourceBuilder {
     internal fun buildVodSource(
         info: PlayInfoModel,
         userAgent: String,
-        streams: VodStreams
+        streams: VodStreams,
+        route: Route,
+        health: PlaybackHealth
     ): BuiltSource? {
         val httpFactory = DefaultHttpDataSource.Factory()
+            .setTransferListener(health)
+            .setConnectTimeoutMs(5500)
+            .setReadTimeoutMs(9000)
             .setUserAgent(userAgent)
             .setDefaultRequestProperties(
                 mapOf(
@@ -39,12 +44,12 @@ object PlayerMediaSourceBuilder {
 
         val videoStream = streams.video
         if (videoStream != null) {
-            val videoUrl = videoStream.playableURLs().first()
+            val videoUrl = route.video
             val audioStream = streams.audio?.media
             val videoSource = ProgressiveMediaSource.Factory(httpFactory)
                 .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
 
-            val audioUrl = audioStream?.playableURLs()?.firstOrNull()
+            val audioUrl = route.audio
             val source: MediaSource = if (audioUrl != null) {
                 val audioSource = ProgressiveMediaSource.Factory(httpFactory)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
@@ -56,7 +61,7 @@ object PlayerMediaSourceBuilder {
             return BuiltSource(source, debug)
         }
 
-        val url = info.durl?.firstOrNull()?.url
+        val url = route.video
         if (!url.isNullOrBlank()) {
             val source = ProgressiveMediaSource.Factory(httpFactory)
                 .createMediaSource(MediaItem.fromUri(Uri.parse(url)))
@@ -65,8 +70,9 @@ object PlayerMediaSourceBuilder {
         return null
     }
 
-    internal fun buildLiveSource(line: LiveSource, userAgent: String, roomId: Long): MediaSource {
+    internal fun buildLiveSource(line: LiveSource, userAgent: String, roomId: Long, health: PlaybackHealth): MediaSource {
         val httpFactory = DefaultHttpDataSource.Factory()
+            .setTransferListener(health)
             .setConnectTimeoutMs(6000)
             .setReadTimeoutMs(10000)
             .setUserAgent(userAgent)

@@ -45,6 +45,7 @@ internal class PlayerSettingsMenuController(
         fun onSpeedSelected(speed: Float)
         fun getSelectedScreenRatio(): String
         fun onScreenRatioSelected(ratio: String)
+        fun subtitles(): SubtitleController?
         fun onSubtitleToggled(enabled: Boolean)
         fun onSubtitleFontSizeChanged(size: Int)
         fun onCodecChanged()
@@ -78,6 +79,10 @@ internal class PlayerSettingsMenuController(
         continuation: () -> Int,
         onProfile: () -> Unit,
         onInteraction: () -> Unit,
+        onLater: () -> Unit,
+        onRooms: () -> Unit,
+        onLines: () -> Unit,
+        onReport: () -> Unit,
         onRelated: () -> Unit,
         onExit: () -> Unit
     ) {
@@ -90,6 +95,8 @@ internal class PlayerSettingsMenuController(
                 }
             }
             if (live) {
+                action("直播选台与关注", R.drawable.icon_order_all_play, onRooms)
+                action("切换线路", R.drawable.icon_setting, onLines)
                 items += MyPlayerSettingView.Option("弹幕设置", iconRes = R.drawable.icon_dm_enable, hasSubmenu = true) {
                     showDanmakuSubMenu(push = true)
                 }
@@ -120,9 +127,11 @@ internal class PlayerSettingsMenuController(
                 if (!series) {
                     action("UP 主主页", R.drawable.icon_user, onProfile)
                     action("点赞、投币、收藏", R.drawable.icon_like, onInteraction)
+                    action("加入稍后观看", R.drawable.icon_order_all_play, onLater)
                     action("相关推荐", R.drawable.arrow_down, onRelated)
                 }
             }
+            action("显示 / 隐藏播放诊断", R.drawable.icon_setting, onReport)
             action("退出播放", R.drawable.icon_close, onExit)
             return items
         }
@@ -249,19 +258,35 @@ internal class PlayerSettingsMenuController(
 
     private fun showSubtitleSubMenu() {
         val cur = appPrefs.defaultSubtitle
-        val items = listOf(
-            MyPlayerSettingView.Option(title = "关", isChecked = !cur) {
-                appPrefs.defaultSubtitle = false
-                callbacks.onSubtitleToggled(false)
-                settingView.popOrHide()
-            },
-            MyPlayerSettingView.Option(title = "开", isChecked = cur) {
+        val control = callbacks.subtitles()
+        val tracks = control?.names.orEmpty()
+        val items = mutableListOf<MyPlayerSettingView.Option>()
+        items += MyPlayerSettingView.Option("关闭字幕", isChecked = !cur) {
+            appPrefs.defaultSubtitle = false
+            callbacks.onSubtitleToggled(false)
+            settingView.popOrHide()
+        }
+        tracks.ifEmpty { listOf("开启字幕 · 暂无可选轨道") }.forEachIndexed { index, name ->
+            items += MyPlayerSettingView.Option(name, isChecked = cur && control?.selected == index) {
                 appPrefs.defaultSubtitle = true
+                if (tracks.isNotEmpty()) control?.select(index)
                 callbacks.onSubtitleToggled(true)
                 settingView.popOrHide()
             }
-        )
-        settingView.pushSubMenu("字幕", items, if (cur) 1 else 0)
+        }
+        if (control != null && tracks.isNotEmpty()) {
+            fun label(ms: Long) = if (ms == 0L) "同步" else (if (ms < 0) "提前" else "延后") + " ${abs(ms)} ms"
+            items += MyPlayerSettingView.Option("字幕时间", label(control.offsetMs), hasSubmenu = true) {
+                val offsets = (-20..20).map { it * 250L }
+                settingView.pushSubMenu("字幕时间", offsets.map { offset ->
+                    MyPlayerSettingView.Option(label(offset), isChecked = offset == control.offsetMs) {
+                        control.offsetMs = offset
+                        settingView.popOrHide()
+                    }
+                }, offsets.indexOf(control.offsetMs))
+            }
+        }
+        settingView.pushSubMenu("字幕", items, if (cur) (control?.selected ?: 0) + 1 else 0)
     }
 
     private fun showCodecSubMenu() {

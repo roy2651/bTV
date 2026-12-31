@@ -10,6 +10,14 @@ import com.google.gson.annotations.SerializedName;
 /* JADX INFO: loaded from: classes.dex */
 public final class EpisodesDetailModel implements Serializable {
 
+    public String actors;
+    public String staff;
+    public List<String> styles;
+    public List<com.google.gson.JsonObject> areas;
+    public com.google.gson.JsonObject publish;
+    public com.google.gson.JsonObject payment;
+    public com.google.gson.JsonObject rights;
+
     @SerializedName("episodes")
     private List<EpisodeModel> episodes;
 

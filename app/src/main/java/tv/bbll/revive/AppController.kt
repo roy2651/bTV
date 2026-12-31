@@ -28,6 +28,7 @@ class AppController : Application() {
                     single { prefs }
                     single { AccountManager(get()) }
                     single { AppState() }
+                    single { tv.bbll.revive.data.WatchLibrary(this@AppController, get()) }
                     single { CastManager(get(), get()) }
                 }
             )

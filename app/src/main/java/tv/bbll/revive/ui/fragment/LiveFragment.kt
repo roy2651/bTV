@@ -16,6 +16,7 @@ import androidx.viewpager.widget.ViewPager
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
+import tv.bbll.revive.data.card
 import tv.bbll.revive.AppState
 import tv.bbll.revive.R
 import tv.bbll.revive.model.live.LiveRoomItem
@@ -145,6 +146,7 @@ class LiveFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
         private val seen = mutableSetOf<Long>()
         private var generation = 0
         private lateinit var adapter: VideoGridAdapter
+        private var strip: FeedStrip? = null
 
         private var parentAreaId: Long = 0L
         private var nextPage = 1
@@ -175,11 +177,31 @@ class LiveFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
             recyclerView.layoutManager = GridLayoutManager(requireContext(), 4)
             recyclerView.setHasFixedSize(true)
             recyclerView.setItemViewCacheSize(16)
-            adapter = VideoGridAdapter { item ->
-                (activity as? MainActivity)?.openLivePlayer(item.roomId, item.title, item.upName, item.upMid)
+            adapter = VideoGridAdapter(onLongClick = { item ->
+                roomOptions(item)
+                true
+            }) { item ->
+                (activity as? MainActivity)?.openLivePlayer(item.roomId, item.title, item.upName, item.upMid, adapter.snapshot())
             }
             recyclerView.adapter = adapter
             paging = GridPaging(recyclerView) { loadRooms(append = true) }
+            if (parentAreaId == FOLLOWING || parentAreaId == 0L) {
+                strip = FeedStrip(recyclerView) { (parentFragment as? LiveFragment)?.focusCurrentTab() }
+                (activity as? MainActivity)?.library?.liveChanges?.observe(viewLifecycleOwner) { showTools() }
+                showTools()
+            }
+        }
+
+        private fun showTools() {
+            val host = activity as? MainActivity ?: return
+            fun open(key: String) = pickRooms(key) { list, item ->
+                host.openLivePlayer(item.roomId, item.title, item.upName, item.upMid, list)
+            }
+            val pins = host.library.list("pinned")
+            strip?.show("", listOf("常看置顶  ${pins.size}" to { open("pinned") },
+                "最近直播" to { open("recent") }, "开播提醒" to { reminders() }) + pins.take(6).map { item ->
+                item.owner.ifBlank { item.title } to { host.openLivePlayer(item.room, item.title, item.owner, item.mid, pins.map { it.card() }) }
+            })
         }
 
         override fun onResume() {
@@ -189,6 +211,7 @@ class LiveFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
         }
 
         override fun onDestroyView() {
+            strip = null
             generation++
             initialized = false
             loading = false

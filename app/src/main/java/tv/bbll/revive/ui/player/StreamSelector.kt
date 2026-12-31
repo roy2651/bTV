@@ -100,6 +100,28 @@ internal object StreamSelector {
         return VodStreams(video, video.id, audio, tracks, unsupported)
     }
 
+    // Precompute decoder support off the UI thread. The active tier may change before an error.
+    fun compatibilityOptions(info: PlayInfoModel, selected: VodStreams?, device: VodDevice): List<VodStreams> {
+        if (selected?.video == null) return emptyList()
+        val audio = selected.audioTracks.firstOrNull { it.kind == AudioKind.AAC && it.supported } ?: selected.audio
+        return info.playableVideos().asSequence()
+            .filter { it.id <= selected.quality && matchesCodec(it, "AVC") && device.supportsRange(it.id) }
+            .filter { device.videoSupport(it) != VideoSupport.NONE }
+            .sortedByDescending { it.id }
+            .distinctBy { it.id }
+            .map { selected.copy(video = it, quality = it.id, audio = audio) }.toList()
+    }
+
+    fun fallback(current: VodStreams, options: List<VodStreams>): VodStreams? {
+        val video = current.video ?: return null
+        val compatible = options.firstOrNull {
+            it.quality <= current.quality && it.video != null && it.video.longEdge() <= video.longEdge() &&
+                (it.video != video || it.audio?.id != current.audio?.id)
+        }
+        val aac = current.audioTracks.firstOrNull { it.supported && it.kind == AudioKind.AAC }
+        return compatible ?: aac?.takeIf { it.id != current.audio?.id }?.let { current.copy(audio = it) }
+    }
+
     private fun DashMediaModel.longEdge(): Int = maxOf(width, height).takeIf { it > 0 } ?: when (id) {
         127 -> 7680
         126, 125, 120 -> 3840

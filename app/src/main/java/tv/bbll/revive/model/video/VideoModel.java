@@ -11,6 +11,9 @@ import com.google.gson.annotations.SerializedName;
 /* JADX INFO: loaded from: classes.dex */
 public final class VideoModel implements Serializable {
 
+    @SerializedName("dimension")
+    public com.google.gson.JsonObject dimension;
+
     @SerializedName("aid")
     private long aid;
 
@@ -32,8 +35,12 @@ public final class VideoModel implements Serializable {
     @SerializedName("owner")
     private OwnerModel owner;
 
+    @SerializedName("videos")
+    public int videos;
+
     @SerializedName("pages")
     private ArrayList<VideoPvModel> pages;
+    @SerializedName("progress")
     private long progress;
 
     @SerializedName("pub_time")

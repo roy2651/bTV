@@ -180,6 +180,8 @@ class VideoDetailFragment : Fragment() {
 
         playButton = buildActionButton("▶ 立即播放", isPrimary = true, dp = dp) {
             launchDirectPlay(bvid, aid, cid, title, upName, resumeSec)
+            // Subsequent plays from this open detail page should use the updated library.
+            resumeSec = 0L
         }
         upButton = buildActionButton("UP 主", isPrimary = false, dp = dp) {
             if (staffList.size > 1) {
@@ -195,7 +197,7 @@ class VideoDetailFragment : Fragment() {
             }
         }
         actionButton = buildActionButton("三连 / 收藏", isPrimary = false, dp = dp) {
-            VideoActionDialog(requireContext(), networkManager, appState, aid, bvid).show()
+            VideoActionDialog(requireContext(), networkManager, appState, aid, bvid) { chooseFolders(aid) }.show()
         }
         episodeButton = buildActionButton("选集", isPrimary = false, dp = dp) {
             openEpisodePicker()
@@ -224,7 +226,7 @@ class VideoDetailFragment : Fragment() {
         root.addView(relatedHeader)
 
         val cardWidth = (resources.displayMetrics.widthPixels * 0.22f).toInt()
-        relatedAdapter = VideoGridAdapter(itemWidthPx = cardWidth) { item ->
+        relatedAdapter = VideoGridAdapter(itemWidthPx = cardWidth, onLongClick = { videoActions(it) }) { item ->
             (activity as? MainActivity)?.openVideoPlayer(
                 bvid = item.bvid,
                 aid = item.aid,
@@ -338,6 +340,7 @@ class VideoDetailFragment : Fragment() {
             cid = cidResolution.cid
         }
         if (cidResolution.wasStale) {
+            resumeSec = 0L
             AppLog.w("VideoDetail", "Stale CID detected: ${cidResolution.staleCid} -> $cid (bvid=$bvid)")
             Toast.makeText(requireContext(), VideoCidResolver.STALE_CID_TOAST, Toast.LENGTH_LONG).show()
         }

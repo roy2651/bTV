@@ -1,5 +1,14 @@
 package tv.bbll.revive.ui.player
 
+import tv.bbll.revive.ui.fragment.actions
+import tv.bbll.revive.ui.fragment.notice
+import tv.bbll.revive.ui.fragment.roomOptions
+import tv.bbll.revive.ui.fragment.pickRooms
+import tv.bbll.revive.ui.fragment.reminders
+import tv.bbll.revive.ui.fragment.accountAction
+import tv.bbll.revive.ui.fragment.videoActions
+import tv.bbll.revive.data.entry
+import tv.bbll.revive.ui.fragment.chooseFolders
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -74,6 +83,8 @@ class VideoPlayerFragment : Fragment() {
     private var keyDispatcher: PlayerKeyDispatcher? = null
     private var seekHudOverlay: SeekHudOverlay? = null
     private var metadataController: PlayerMetadataController? = null
+    private val library: tv.bbll.revive.data.WatchLibrary by inject()
+    private var playbackOwner = 0L
     private val playback = PlaybackSession()
     private var initialMedia = PlaybackMedia()
     private val currentMedia get() = playback.displayed?.media ?: initialMedia
@@ -100,6 +111,10 @@ class VideoPlayerFragment : Fragment() {
     private var liveRequest: Job? = null
     private var liveSources: List<LiveSource> = emptyList()
     private var liveIndex = 0
+    internal var channels = emptyList<tv.bbll.revive.ui.adapter.MediaCardItem>()
+    private var liveReconnect: Job? = null
+    private var retries = 0
+    private var stableSince = 0L
     private var liveFailed = false
     private var recoveringLiveWindow = false
     @Volatile private var preferSoftwareVideo = false
@@ -108,6 +123,14 @@ class VideoPlayerFragment : Fragment() {
 
     private var currentPlayInfo: PlayInfoModel? = null
     private var currentStreams: VodStreams? = null
+    private var health = PlaybackHealth()
+    private val order = LineOrder()
+    private val adaptive = AdaptiveQuality()
+    private var ladder: List<VodStreams> = emptyList()
+    private var compatibility = emptyList<VodStreams>()
+    private var routes = emptyList<Route>()
+    private var routeIndex = 0
+    private var lastHealth = 0L
     private var selectedSpeed: Float = 1.0f
     private var selectedScreenRatio: String = "自适应"
     private var continuationType = AppPreferences.CONTINUATION_NONE
@@ -119,6 +142,7 @@ class VideoPlayerFragment : Fragment() {
         override fun run() {
             val p = exoPlayer
             if (!isLive && p != null && p.isPlaying) {
+                savePosition()
                 heartbeatReporter.reportProgress(p.currentPosition / 1000L, force = false)
             }
             handler.postDelayed(this, 15_000L)
@@ -157,6 +181,11 @@ class VideoPlayerFragment : Fragment() {
                     danmakuController?.onPositionTick(p.currentPosition, p.duration)
                 }
             }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (p != null && now - lastHealth >= 1000) {
+                lastHealth = now
+                monitorPlayer(p, now)
+            }
             refreshCastStateSnapshot()
             handler.postDelayed(this, 250L)
         }
@@ -170,6 +199,7 @@ class VideoPlayerFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        playbackOwner = library.owner
         playerView = view.findViewById(R.id.playerView)
         debugContainer = view.findViewById(R.id.view_debug)
         debugText = view.findViewById(R.id.text_debug)
@@ -183,7 +213,7 @@ class VideoPlayerFragment : Fragment() {
             networkManager = networkManager,
             appState = appState,
             isLiveProvider = { isLive },
-            mediaProvider = { playback.active?.media }
+            mediaProvider = { playback.active?.media?.takeIf { library.owner == playbackOwner } }
         )
 
         debugContainer.visibility = if (appPrefs.showDebug) View.VISIBLE else View.GONE
@@ -239,7 +269,7 @@ class VideoPlayerFragment : Fragment() {
                     danmakuController?.seekTo(targetMs)
                 }
             )
-            seekHudOverlay = SeekHudOverlay(root)
+            seekHudOverlay = SeekHudOverlay(root, viewLifecycleOwner.lifecycleScope, extApi)
         }
         commentsController = PlayerCommentsController(
             rootView = view,
@@ -258,11 +288,12 @@ class VideoPlayerFragment : Fragment() {
             isLiveProvider = { isLive },
             aidProvider = { currentAid },
             bvidProvider = { currentBvid },
-            isHostAlive = { isAdded },
+            isHostAlive = { this.view === view && playbackOwner == library.owner },
+            onLongClick = { videoActions(it, inPlayer = true) },
             onSelectVideo = { item ->
                 (activity as? MainActivity)?.let { act ->
                     parentFragmentManager.popBackStack()
-                    act.openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, bypassDetail = true)
+                    act.openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, bypassDetail = true, preferLatestPart = true)
                 }
             },
             onDismissToControls = { playerView.controller.show() }
@@ -281,6 +312,7 @@ class VideoPlayerFragment : Fragment() {
                 if (isLive) settingsMenuController?.openLiveQualityMenu() else settingsMenuController?.openMainMenu()
             },
             onToggleRelated = { relatedController?.toggle() },
+            onChannel = ::switchChannel,
             onSmoothSeek = { delta -> triggerSmoothSeek(delta) }
         )
         view.findViewById<TextView>(R.id.text_subtitle)?.let { subTv ->
@@ -293,6 +325,7 @@ class VideoPlayerFragment : Fragment() {
     private fun startInitialPlayback() {
         if (isLive) {
             loadLiveStream(liveRoomId)
+            notice("上下换台 · 确定显示播放栏")
         } else {
             val resumeMs = (arguments?.getLong(ARG_RESUME_SEC) ?: 0L).coerceAtLeast(0L) * 1000L
             requestPlayback(initialMedia, resumeMs)
@@ -321,6 +354,8 @@ class VideoPlayerFragment : Fragment() {
             .build()
         exoPlayer = player
         playerView.player = player
+        health = PlaybackHealth()
+        player.addAnalyticsListener(health)
         player.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 if (legacyCodec && tracks.containsType(C.TRACK_TYPE_VIDEO) &&
@@ -359,10 +394,11 @@ class VideoPlayerFragment : Fragment() {
                         liveIndex++
                         playLiveLine()
                     } else {
-                        showLiveFailure("直播线路不可用")
+                        reconnect("直播线路不可用")
                     }
                     return
                 }
+                if (recoverVod(decodeError)) return
                 playerView.showError(if (decodeError) "设备解码失败，请切换编码或降低画质"
                     else "播放失败：${error.errorCodeName}")
             }
@@ -387,12 +423,19 @@ class VideoPlayerFragment : Fragment() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 refreshCastStateSnapshot()
-                if (playbackState == Player.STATE_READY) recoveringLiveWindow = false
+                if (playbackState == Player.STATE_READY) {
+                    recoveringLiveWindow = false
+                    if (isLive && !liveFailed && liveSources.isNotEmpty()) {
+                        stableSince = android.os.SystemClock.elapsedRealtime()
+                        if (library.owner == playbackOwner) library.remember("recent", currentRoom().entry())
+                    }
+                }
                 if (playbackState == Player.STATE_ENDED && isLive) {
-                    showLiveFailure("直播已结束")
+                    reconnect("直播已结束")
                 }
                 if (playbackState == Player.STATE_ENDED && !isLive) {
                     heartbeatReporter.reportProgress(player.duration / 1000L, force = true)
+                    savePosition(ended = true)
                     playback.onPlaybackEnded()
                     if (playback.pending != null || handleContinuationOnEnded()) {
                         return
@@ -452,6 +495,7 @@ class VideoPlayerFragment : Fragment() {
                     selectedScreenRatio = ratio
                     applyScreenRatio(ratio)
                 }
+                override fun subtitles() = subtitleController
                 override fun onSubtitleToggled(enabled: Boolean) {
                     subtitleController?.configure(enabled, appPrefs.subtitleFontSize)
                     if (enabled) {
@@ -621,8 +665,21 @@ class VideoPlayerFragment : Fragment() {
                 series = currentEpId > 0L,
                 continuation = { continuationType },
                 onProfile = ::openUpInfoOrStaffPicker,
+                onRooms = ::roomMenu,
+                onLines = ::lineMenu,
+                onReport = {
+                    debugContainer.visibility = if (debugContainer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    exoPlayer?.let(::updateReport)
+                },
+                onLater = {
+                    val aid = currentAid
+                    if (aid > 0) accountAction("已加入稍后观看", { addLater(aid) })
+                },
                 onInteraction = {
-                    VideoActionDialog(requireContext(), networkManager, appState, currentAid, currentBvid, appPrefs).show()
+                    val aid = currentAid
+                    VideoActionDialog(requireContext(), networkManager, appState, aid, currentBvid, appPrefs) {
+                        if (isResumed && playbackOwner == library.owner) chooseFolders(aid)
+                    }.show()
                 },
                 onRelated = { relatedController?.toggle() },
                 onExit = { parentFragmentManager.popBackStack() }
@@ -649,6 +706,7 @@ class VideoPlayerFragment : Fragment() {
     }
 
     private fun applyContinuationMode(type: Int) {
+        laterQueue = null
         continuationType = type
         val loop = type == ContinuationPlanner.REPEAT_ONE
         exoPlayer?.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -694,7 +752,8 @@ class VideoPlayerFragment : Fragment() {
             networkManager = networkManager,
             isHostAlive = { isAdded }
         ) { ep ->
-            requestPlayback(PlaybackMedia(ep.aid, ep.bvid, ep.cid, title = ep.label))
+            requestPlayback(PlaybackMedia(ep.aid, ep.bvid, ep.cid, title = ep.label),
+                (library.find(ep.aid, ep.bvid, cid = ep.cid)?.resume ?: 0L) * 1000L)
         }
     }
 
@@ -726,7 +785,7 @@ class VideoPlayerFragment : Fragment() {
                 switchedVideo = true
                 (activity as? MainActivity)?.let { act ->
                     parentFragmentManager.popBackStack()
-                    act.openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, bypassDetail = true)
+                    act.openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, bypassDetail = true, preferLatestPart = true)
                 }
             }
         )
@@ -793,7 +852,7 @@ class VideoPlayerFragment : Fragment() {
                 if (resolution.wasStale) {
                     Toast.makeText(requireContext(), VideoCidResolver.STALE_CID_TOAST, Toast.LENGTH_LONG).show()
                     // A new request invalidates a still-running playurl for the stale CID.
-                    val corrected = playback.begin(resolved, resumeMs, request.choice)
+                    val corrected = playback.begin(resolved, 0L, request.choice)
                     corrected.videoDetail = detail
                     loadPlayUrl(corrected)
                     return@loadVideoDetail
@@ -846,7 +905,7 @@ class VideoPlayerFragment : Fragment() {
 
     private fun failPlayback(request: PlaybackSession.Request, message: String) {
         if (!playback.fail(request)) return
-        if (playback.active != null) {
+        if (playback.active != null && exoPlayer?.playbackState != Player.STATE_ENDED) {
             Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
         } else {
             playerView.showError("$message，按确认键重试或返回")
@@ -978,6 +1037,7 @@ class VideoPlayerFragment : Fragment() {
     private fun bindStreamExtras(info: PlayInfoModel) {
         val aid = currentAid.takeIf { it > 0L }
         val bvid = currentBvid.takeIf { it.isNotEmpty() }
+        seekHudOverlay?.bind(currentAid, currentCid)
         loadDanmaku(currentCid)
         if (currentCid > 0L) subtitleController?.load(aid, bvid, currentCid) else subtitleController?.release()
         highEnergyBarController?.load(currentCid, aid, bvid, appPrefs.showHighEnergyProgress)
@@ -1040,15 +1100,25 @@ class VideoPlayerFragment : Fragment() {
         if (playback.pending !== request) return
         val codec = appPrefs.videoCodec
         viewLifecycleOwner.lifecycleScope.launch {
-            val streams = withContext(Dispatchers.Default) {
+            val selection = withContext(Dispatchers.Default) {
+                val selected =
                 StreamSelector.select(info, request.choice, codec, device)
                     // A cast command can name an unavailable tier before the first frame.
                     // Once playing, a failed change must leave the existing source alone.
                     ?: if (!request.isReload && request.choice.quality != null) {
                         StreamSelector.select(info, SourceChoice(), codec, device)
                     } else null
+                val levels = if (selected?.video != null && request.choice.quality == null) {
+                    info.playableVideos().map { it.id }.distinct().filter { it < selected.quality }
+                        .mapNotNull { q -> StreamSelector.select(info, request.choice.copy(quality = q), codec, device) }
+                        .filter { it.video != null && it.video.bandwidth in 1 until selected.video.bandwidth }
+                        .sortedBy { it.video?.bandwidth } + selected
+                } else emptyList()
+                val compatible = StreamSelector.compatibilityOptions(info, selected, device)
+                Triple(selected, levels, compatible)
             }
             if (playback.pending !== request) return@launch
+            val (streams, levels, compatible) = selection
             if (streams == null) {
                 failPlayback(request, if (request.isReload) "所选画质或音轨不可用，保留原片源" else "未找到兼容的片源")
                 return@launch
@@ -1056,13 +1126,72 @@ class VideoPlayerFragment : Fragment() {
             if (request.choice.quality != null && request.choice.quality != streams.quality) {
                 request.choice = SourceChoice()
             }
+            ladder = levels
+            compatibility = compatible
+            preferSoftwareVideo = false
             applyVodSource(request, info, streams)
         }
     }
 
-    private fun applyVodSource(request: PlaybackSession.Request, info: PlayInfoModel, streams: VodStreams) {
+    private fun updateReport(p: ExoPlayer) {
+        debugText.text = health.report(p, isLive, currentStreams, if (isLive) liveIndex else routeIndex,
+            if (isLive) liveSources.size else routes.size)
+    }
+
+    private fun monitorPlayer(p: ExoPlayer, now: Long) {
+        if (debugContainer.visibility == View.VISIBLE) updateReport(p)
+        if (isLive || backgrounded || playback.pending != null || p.playerError != null || !p.playWhenReady ||
+            pendingSeekTargetMs >= 0 || p.playbackState == Player.STATE_ENDED ||
+            p.duration > 0 && p.duration - p.currentPosition < 12_000) return
+        val active = playback.active ?: return
+        val info = currentPlayInfo ?: return
+        val streams = currentStreams ?: return
+        val index = ladder.indexOf(streams)
+        if (index < 0 || ladder.size < 2) return
+        fun cost(s: VodStreams): Long = (((s.video?.bandwidth ?: 0).toLong() +
+            (s.audio?.media?.bandwidth ?: 0)) * selectedSpeed).toLong()
+        val change = adaptive.step(now, p.totalBufferedDuration, health.bandwidth, cost(streams),
+            ladder.getOrNull(index + 1)?.let(::cost), p.playbackState == Player.STATE_BUFFERING, active.choice.quality == null)
+        if (change == 0) return
+        val target = ladder.getOrNull(index + change) ?: return
+        val reload = playback.reload() ?: return
+        applyVodSource(reload, info, target)
+    }
+
+    private fun recoverVod(decode: Boolean): Boolean {
+        if (playback.pending != null) return false
+        val info = currentPlayInfo ?: return false
+        val streams = currentStreams ?: return false
+        if (decode) {
+            val fallback = StreamSelector.fallback(streams, compatibility) ?: return false
+            compatibility = emptyList()
+            val reload = playback.reload(SourceChoice(fallback.quality, fallback.audio?.id)) ?: return false
+            preferSoftwareVideo = false
+            ladder = emptyList()
+            Toast.makeText(requireContext(), "解码失败，尝试兼容编码与音轨", Toast.LENGTH_SHORT).show()
+            applyVodSource(reload, info, fallback)
+            return true
+        }
+        if (routeIndex >= routes.lastIndex) return false
+        val reload = playback.reload() ?: return false
+        val failed = routes[routeIndex++]
+        val next = routes[routeIndex]
+        if (failed.video != next.video) order.failed(failed.video)
+        if (failed.audio != next.audio) order.failed(failed.audio)
+        applyVodSource(reload, info, streams, true)
+        return true
+    }
+
+    private fun applyVodSource(request: PlaybackSession.Request, info: PlayInfoModel, streams: VodStreams, retry: Boolean = false) {
         val player = exoPlayer ?: return
-        val built = PlayerMediaSourceBuilder.buildVodSource(info, networkManager.currentUA, streams)
+        if (!retry) {
+            routes = order.routes(info, streams)
+            routeIndex = 0
+        }
+        adaptive.reset(android.os.SystemClock.elapsedRealtime())
+        val built = routes.getOrNull(routeIndex)?.let {
+            PlayerMediaSourceBuilder.buildVodSource(info, networkManager.currentUA, streams, it, health)
+        }
         if (built == null) {
             failPlayback(request, "未找到可用的视频流")
             return
@@ -1074,7 +1203,9 @@ class VideoPlayerFragment : Fragment() {
         } else request.resumeMs
         val shouldPlay = !request.isReload || (if (backgrounded) resumeOnStart else player.playWhenReady)
         val previous = playback.active?.media
-        val differentVideo = !request.isReload && previous != null && previous.aid != request.media.aid
+        val differentVideo = !request.isReload && previous != null &&
+            (previous.aid != request.media.aid || previous.bvid != request.media.bvid || previous.epId != request.media.epId)
+        if (!request.isReload) savePosition()
         playback.activate(request) {
             if (!request.isReload && previous != null && previous.cid != request.media.cid &&
                 player.playbackState != Player.STATE_ENDED && player.currentPosition >= 1000L
@@ -1090,12 +1221,28 @@ class VideoPlayerFragment : Fragment() {
         }
         currentPlayInfo = info
         currentStreams = streams
+        if (!request.isReload && currentEpId == 0L && playbackOwner == library.owner) {
+            val tags = info.specs()
+            if (tags.isNotEmpty()) library.remember("specs", tv.bbll.revive.model.WatchEntry(
+                currentAid, currentBvid, currentCid, title = currentTitle,
+                cover = currentVideoDetail?.view?.pic.orEmpty(), owner = currentVideoDetail?.view?.owner?.name.orEmpty(),
+                specs = tags
+            ), 120)
+        }
         val quality = VodQualityMenu.shortLabel(info, streams.quality)
         val summary = listOfNotNull(quality, streams.audio?.label).joinToString(" · ")
         val title = VodQualityMenu.title(streams.audio)
         playerView.controller.updateQuality(quality, "$title · $summary")
         playerView.settingView.dismissPage("画质", VodQualityMenu.TITLE, VodQualityMenu.AUDIO_TITLE)
+        if (!request.isReload && previous != null) {
+            val queued = laterQueue?.firstOrNull()
+            if (queued != null && currentAid == queued.aid && currentEpId == 0L) {
+                laterQueue = laterQueue?.drop(1)
+            }
+        }
         if (differentVideo) {
+            relatedController?.reset()
+            if (currentEpId == 0L) relatedController?.preload()
             currentUpName = ""
             currentUpMid = ""
             currentUpFace = ""
@@ -1155,7 +1302,17 @@ class VideoPlayerFragment : Fragment() {
         )
     }
 
+    internal var laterQueue: List<tv.bbll.revive.ui.adapter.MediaCardItem>? = null
+
     private fun handleContinuationOnEnded(): Boolean {
+        laterQueue?.let { queue ->
+            if (library.owner != playbackOwner) return false
+            val next = queue.firstOrNull() ?: return false
+            val mark = library.find(next.aid, next.bvid)
+            requestPlayback(PlaybackMedia(next.aid, next.bvid, mark?.cid ?: next.cid, title = next.title),
+                (mark?.resume ?: next.resumeSec).coerceAtLeast(0) * 1000)
+            return true
+        }
         val action = ContinuationPlanner.resolveOnEnded(continuationType, currentContinuationContext())
             ?: return false
         return executeContinuationAction(action)
@@ -1187,18 +1344,21 @@ class VideoPlayerFragment : Fragment() {
                 cid = action.cid,
                 title = action.title,
                 upName = action.upName,
-                bypassDetail = true
+                bypassDetail = true,
+                preferLatestPart = true
             )
             true
         }
         is ContinuationPlanner.NextAction.PlayPgcEpisode -> {
             requestPlayback(
-                PlaybackMedia(action.aid, action.bvid, action.cid, action.epId, action.seasonId, action.title)
+                PlaybackMedia(action.aid, action.bvid, action.cid, action.epId, action.seasonId, action.title),
+                (library.find(action.aid, action.bvid, action.epId)?.resume ?: 0L) * 1000L
             )
             true
         }
         is ContinuationPlanner.NextAction.PlayVideoPage -> {
-            requestPlayback(PlaybackMedia(action.aid, action.bvid, action.cid, title = action.title))
+            requestPlayback(PlaybackMedia(action.aid, action.bvid, action.cid, title = action.title),
+                (library.find(action.aid, action.bvid, cid = action.cid)?.resume ?: 0L) * 1000L)
             true
         }
     }
@@ -1217,7 +1377,87 @@ class VideoPlayerFragment : Fragment() {
         if (liveRoomId > 0L) loadLiveStream(liveRoomId)
     }
 
-    private fun loadLiveStream(roomId: Long) {
+    private fun currentRoom() = channels.find { it.roomId == liveRoomId }
+        ?: tv.bbll.revive.ui.adapter.MediaCardItem(currentTitle, "", currentUpName, upMid = currentUpMid,
+            kind = tv.bbll.revive.ui.adapter.MediaKind.LIVE, roomId = liveRoomId)
+
+    private fun changeRoom(room: tv.bbll.revive.ui.adapter.MediaCardItem) {
+        if (room.roomId <= 0 || view == null) return
+        liveRoomId = room.roomId
+        initialMedia = PlaybackMedia(title = room.title)
+        currentUpName = room.upName
+        currentUpMid = room.upMid
+        currentUpFace = ""
+        availableLiveQualities = emptySet()
+        explicitLiveQuality = false
+        preferSoftwareVideo = false
+        liveQuality = if (android.os.Build.VERSION.SDK_INT <= 22) 150 else 10000
+        playerView.controller.textTitle.text = room.title
+        playerView.controller.updateQuality("连接中")
+        updatePlayerSubtitle()
+        updatePlayerMetadata()
+        notice(listOf(room.upName, room.title).filter { it.isNotBlank() }.joinToString(" · "))
+        loadLiveStream(room.roomId)
+    }
+
+    private fun switchChannel(direction: Int) {
+        if (channels.size < 2) return roomMenu()
+        val index = channels.indexOfFirst { it.roomId == liveRoomId }
+        val next = if (index < 0) 0 else (index + direction + channels.size) % channels.size
+        changeRoom(channels[next])
+    }
+
+    private fun roomMenu() {
+        fun choose(key: String) = pickRooms(key) { rooms, room -> channels = rooms; changeRoom(room) }
+        actions("直播选台", listOf(
+            "正在直播的关注" to { choose("following") },
+            "常看置顶" to { choose("pinned") },
+            "最近直播" to { choose("recent") },
+            "管理当前直播间" to { roomOptions(currentRoom()) },
+            "开播提醒" to { reminders() }
+        ))
+    }
+
+    private fun lineMenu() {
+        val lines = liveSources
+        if (lines.isEmpty()) return notice("暂无线路")
+        val labels = lines.mapIndexed { i, line ->
+            "线路 ${i+1}    ${if (line.hls) "HLS" else "FLV"}    ${LiveQualityMenu.label(line.quality)}"
+        }
+        tv.bbll.revive.ui.dialog.TvDialogs.showOptionList(requireContext(), "直播线路", labels, liveIndex) { i ->
+            if (lines !== liveSources || view == null) return@showOptionList
+            liveReconnect?.cancel()
+            retries = 0
+            liveFailed = false
+            liveIndex = i
+            exoPlayer?.playWhenReady = !backgrounded
+            playLiveLine()
+            if (!backgrounded) danmakuController?.connectLiveDanmaku(liveRoomId)
+        }
+    }
+
+    private fun reconnect(message: String) {
+        if (liveReconnect?.isActive == true) return
+        if (stableSince > 0 && android.os.SystemClock.elapsedRealtime() - stableSince > 60_000) retries = 0
+        stableSince = 0
+        if (retries >= 3 || backgrounded) return showLiveFailure(message)
+        val room = liveRoomId
+        val delayMs = 1500L shl retries++
+        playerView.showError("正在重新连接直播…  $retries/3")
+        liveReconnect = viewLifecycleOwner.lifecycleScope.launch {
+            kotlinx.coroutines.delay(delayMs)
+            liveReconnect = null
+            if (room == liveRoomId && !backgrounded) loadLiveStream(room, automatic = true)
+        }
+    }
+
+    private fun loadLiveStream(roomId: Long, automatic: Boolean = false) {
+        if (!automatic) {
+            liveReconnect?.cancel()
+            retries = 0
+        }
+        stableSince = 0
+        val shouldPlay = !automatic || exoPlayer?.playWhenReady == true
         playerView.controller.onLiveEdgeRequested()
         liveRequest?.cancel()
         danmakuController?.disconnectLiveDanmaku()
@@ -1227,14 +1467,18 @@ class VideoPlayerFragment : Fragment() {
         // A manual refresh starts playback. A subsequent pause while resolving the URL,
         // or during an automatic CDN switch, must survive the next setMediaSource().
         exoPlayer?.stop()
-        if (backgrounded) resumeOnStart = true
-        exoPlayer?.playWhenReady = !backgrounded
+        if (backgrounded) resumeOnStart = shouldPlay
+        exoPlayer?.playWhenReady = shouldPlay && !backgrounded
         playerView.hideError()
         liveRequest = viewLifecycleOwner.lifecycleScope.launch {
             val playback = extApi.resolveLive(roomId, liveQuality, explicitLiveQuality)
             if (playback.sources.isEmpty()) {
-                showLiveFailure(playback.message)
+                if (playback.retryable) reconnect(playback.message) else showLiveFailure(playback.message)
                 return@launch
+            }
+            if (playback.roomId != roomId) {
+                channels = channels.map { if (it.roomId == roomId) it.copy(roomId = playback.roomId) else it }
+                    .distinctBy { it.roomId }
             }
             liveRoomId = playback.roomId
             availableLiveQualities = playback.availableQualities
@@ -1257,7 +1501,7 @@ class VideoPlayerFragment : Fragment() {
         playerView.hideError()
         playerView.controller.updateQuality(LiveQualityMenu.label(liveQuality))
         playerView.settingView.dismissPage("画质")
-        player.setMediaSource(PlayerMediaSourceBuilder.buildLiveSource(line, networkManager.currentUA, liveRoomId))
+        player.setMediaSource(PlayerMediaSourceBuilder.buildLiveSource(line, networkManager.currentUA, liveRoomId, health))
         player.prepare()
     }
 
@@ -1276,8 +1520,12 @@ class VideoPlayerFragment : Fragment() {
             loadLiveStream(liveRoomId)
             return true
         }
+        if (!isLive && exoPlayer?.playerError != null && playback.active != null && playback.pending == null) {
+            reloadCurrentStreamPreservingPosition()
+            return true
+        }
         val failed = playback.failed ?: return false
-        if (playback.active != null) return false
+        if (playback.active != null && exoPlayer?.playbackState != Player.STATE_ENDED) return false
         requestPlayback(failed.media, failed.resumeMs, failed.choice)
         return true
     }
@@ -1300,9 +1548,32 @@ class VideoPlayerFragment : Fragment() {
         handler.postDelayed(commitSeekRunnable, 420L)
     }
 
+    private fun savePosition(ended: Boolean = false) {
+        val player = exoPlayer ?: return
+        val active = playback.active ?: return
+        if (isLive || playbackOwner != library.owner || currentPlayInfo?.isPreview == true) return
+        val media = active.media
+        val done = ended || player.playbackState == Player.STATE_ENDED
+        if (!done && (player.currentPosition < 1000L || player.duration <= 0L)) return
+        val video = active.videoDetail?.view
+        library.record(tv.bbll.revive.model.WatchEntry(
+            media.aid, media.bvid, media.cid, media.epId, media.seasonId,
+            media.title.ifBlank { video?.title.orEmpty() },
+            active.pgcDetail?.cover ?: video?.pic.orEmpty(), currentUpName,
+            if (done) -1 else player.currentPosition / 1000, player.duration.coerceAtLeast(0) / 1000,
+            System.currentTimeMillis() / 1000, mid = currentUpMid
+        ))
+    }
+
     override fun onStop() {
+        savePosition()
         backgrounded = true
         resumeOnStart = exoPlayer?.playWhenReady == true
+        if (liveReconnect?.isActive == true) {
+            liveReconnect?.cancel()
+            liveFailed = true
+            if (!resumeOnStart) showLiveFailure("直播连接已中断")
+        }
         if (isLive) danmakuController?.disconnectLiveDanmaku()
         exoPlayer?.pause()
         super.onStop()
@@ -1320,6 +1591,7 @@ class VideoPlayerFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        savePosition()
         super.onDestroyView()
         liveRequest?.cancel()
         liveRequest = null
@@ -1335,6 +1607,9 @@ class VideoPlayerFragment : Fragment() {
         playback.clear()
         currentPlayInfo = null
         currentStreams = null
+        ladder = emptyList()
+        routes = emptyList()
+        compatibility = emptyList()
         exoPlayer = null
         resumeOnStart = false
         danmakuController?.release()
@@ -1350,6 +1625,7 @@ class VideoPlayerFragment : Fragment() {
         commentsController = null
         relatedController = null
         keyDispatcher = null
+        seekHudOverlay?.release()
         seekHudOverlay = null
         metadataController = null
     }

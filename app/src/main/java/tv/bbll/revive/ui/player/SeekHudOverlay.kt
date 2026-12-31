@@ -11,12 +11,91 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import tv.bbll.revive.ui.adapter.VideoGridAdapter
+import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.request.target.CustomTarget
+import com.bumptech.glide.request.transition.Transition
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import tv.bbll.revive.network.BiliExtApi
+import tv.bbll.revive.network.SeekSheet
 
 /**
  * Half-screen curved-arc seek feedback overlay with expanding ripple and staggered 3-chevron wave.
  */
-class SeekHudOverlay(private val rootContainer: ViewGroup) {
+class SeekHudOverlay(private val rootContainer: ViewGroup, private val scope: CoroutineScope, private val api: BiliExtApi) {
+    private val preview = ImageView(rootContainer.context).apply { visibility = View.GONE }
+    private var sheet: SeekSheet? = null
+    private var pending: Job? = null
+    private var boundCid = 0L
+    private var expected = -1L
+    private var page = -1
+    private var bitmap: Bitmap? = null
+    private var request: CustomTarget<Bitmap>? = null
+    private val images = Glide.with(rootContainer.context.applicationContext)
+
+    fun bind(aid: Long, cid: Long) {
+        if (boundCid == cid && pending != null) return
+        release()
+        if (aid <= 0 || cid <= 0) return
+        boundCid = cid
+        pending = scope.launch {
+            val result = api.seekSheet(aid, cid)
+            if (boundCid == cid) {
+                sheet = result
+                if (expected >= 0) drawFrame()
+            }
+        }
+    }
+
+    private fun clearPage() {
+        preview.setImageDrawable(null)
+        preview.visibility = View.GONE
+        bitmap = null
+        request?.let(images::clear)
+        request = null
+        page = -1
+    }
+
+    fun release() {
+        pending?.cancel()
+        pending = null
+        boundCid = 0
+        sheet = null
+        expected = -1
+        clearPage()
+    }
+
+    private fun drawFrame() {
+        val data = sheet ?: return
+        val frame = data.frame(expected) ?: return clearPage()
+        if (page != frame.page) {
+            clearPage()
+            page = frame.page
+            val target = object : CustomTarget<Bitmap>() {
+                override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+                    if (this@SeekHudOverlay.request !== this) return
+                    bitmap = resource
+                    if (expected >= 0) drawFrame()
+                }
+                override fun onLoadCleared(placeholder: Drawable?) {
+                    if (this@SeekHudOverlay.request === this) { preview.setImageDrawable(null); bitmap = null }
+                }
+            }
+            request = target
+            images.asBitmap().load(data.urls[page]).override(2048, 2048).fitCenter().disallowHardwareConfig().into(target)
+            return
+        }
+        val source = bitmap ?: return
+        val w = source.width / data.columns
+        val h = source.height / data.rows
+        if (w <= 0 || h <= 0) return
+        preview.setImageBitmap(Bitmap.createBitmap(source, frame.x * w, frame.y * h, w, h))
+        preview.visibility = View.VISIBLE
+    }
 
     private var container: FrameLayout? = null
     private var rippleView: View? = null
@@ -82,6 +161,7 @@ class SeekHudOverlay(private val rootContainer: ViewGroup) {
                 setTextColor(Color.parseColor("#DDFFFFFF"))
                 gravity = Gravity.CENTER
             }
+            contentCol.addView(preview, LinearLayout.LayoutParams((184 * dp).toInt(), (104 * dp).toInt()))
             contentCol.addView(chevronRow)
             contentCol.addView(delta)
             contentCol.addView(time)
@@ -96,6 +176,8 @@ class SeekHudOverlay(private val rootContainer: ViewGroup) {
             )
         }
 
+        expected = targetMs
+        drawFrame()
         hud.background = GradientDrawable().apply {
             setColor(Color.parseColor("#66000000"))
             cornerRadii = if (forward) {
@@ -157,6 +239,7 @@ class SeekHudOverlay(private val rootContainer: ViewGroup) {
     }
 
     fun hideAnimated() {
+        expected = -1
         container?.animate()?.alpha(0f)?.setDuration(200L)?.withEndAction {
             container?.visibility = View.GONE
         }?.start()

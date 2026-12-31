@@ -14,7 +14,6 @@ import tv.bbll.revive.R
 import tv.bbll.revive.data.prefs.AppPreferences
 import tv.bbll.revive.util.ThemePalette
 import tv.bbll.revive.model.common.CheckGiveCoinModel
-import tv.bbll.revive.model.common.CollectionResultModel
 import tv.bbll.revive.model.common.GiveCoinResultModel
 import tv.bbll.revive.model.common.TripleActionResultModel
 import tv.bbll.revive.network.NetResultCallback
@@ -27,7 +26,8 @@ class VideoActionDialog(
     private val appState: AppState,
     private val aid: Long,
     private val bvid: String,
-    private val appPrefs: AppPreferences = AppPreferences(context)
+    private val appPrefs: AppPreferences = AppPreferences(context),
+    private val onFavorite: () -> Unit
 ) : Dialog(context) {
 
     private var liked = false
@@ -133,28 +133,8 @@ class VideoActionDialog(
                 Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val fid = appState.defaultFavoriteId.takeIf { it > 0L }?.toString() ?: ""
-            if (fid.isEmpty() || aid <= 0L) {
-                Toast.makeText(context, "请先使用一键三连自动收藏到默认收藏夹", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            networkManager.collection(aid, !collected, fid, object : NetResultCallback<BaseResponse<CollectionResultModel>> {
-                override fun onResponse(response: BaseResponse<CollectionResultModel>?) {
-                    if (!isShowing) return
-                    if (response?.code == 0) {
-                        collected = !collected
-                        refreshTint()
-                        Toast.makeText(context, if (collected) "已收藏" else "已取消收藏", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, response?.message ?: "收藏失败", Toast.LENGTH_SHORT).show()
-                    }
-                }
-
-                override fun onFailure(th: Throwable?) {
-                    if (!isShowing) return
-                    Toast.makeText(context, "收藏失败: ${th?.message}", Toast.LENGTH_SHORT).show()
-                }
-            })
+            dismiss()
+            onFavorite()
         }
 
         btnTriple.setOnClickListener {

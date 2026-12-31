@@ -142,7 +142,7 @@ class DynamicFragment : Fragment(), Refreshable {
         rightRecycler.layoutManager = grid
         rightRecycler.setHasFixedSize(true)
         rightRecycler.setItemViewCacheSize(16)
-        videoAdapter = VideoGridAdapter { item ->
+        videoAdapter = VideoGridAdapter(onLongClick = { videoActions(it) }) { item ->
             (activity as? MainActivity)?.openVideoPlayer(
                 item.bvid,
                 item.aid,

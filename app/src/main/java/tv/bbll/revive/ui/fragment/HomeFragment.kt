@@ -11,17 +11,22 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentStatePagerAdapter
 import androidx.viewpager.widget.ViewPager
 import com.google.android.material.tabs.TabLayout
+import org.koin.android.ext.android.inject
+import tv.bbll.revive.network.NetworkManager
 import tv.bbll.revive.R
 
 class HomeFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
 
     private lateinit var viewPager: ViewPager
+    private val networkManager: NetworkManager by inject()
+    private val savedLauncher by lazy { PgcEpisodeLauncher(this, networkManager) }
 
     private val tabs = listOf(
         "推荐" to VideoFeedFragment.FeedType.RECOMMEND,
         "热门" to VideoFeedFragment.FeedType.HOT,
         "番剧" to VideoFeedFragment.FeedType.BANGUMI,
-        "影视" to VideoFeedFragment.FeedType.CINEMA
+        "影视" to VideoFeedFragment.FeedType.CINEMA,
+        "超高清" to VideoFeedFragment.FeedType.UHD
     )
 
     private val registeredFragments = SparseArray<Fragment>()
@@ -62,6 +67,13 @@ class HomeFragment : Fragment(), tv.bbll.revive.ui.view.Refreshable {
         }
         viewPager.offscreenPageLimit = 2
         tabLayout.setupWithViewPager(viewPager)
+        val tabRow = tabLayout.getChildAt(0) as? ViewGroup
+        for (index in listOf(2, 3)) {
+            tabRow?.getChildAt(index)?.setOnLongClickListener {
+                showSavedSeries(savedLauncher)
+                true
+            }
+        }
         val initialTab = arguments?.getInt(ARG_INITIAL_TAB, 0) ?: 0
         if (initialTab in tabs.indices) {
             viewPager.currentItem = initialTab

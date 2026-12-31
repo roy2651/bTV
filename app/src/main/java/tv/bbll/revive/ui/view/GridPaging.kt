@@ -18,6 +18,14 @@ import tv.bbll.revive.util.dp
 internal class GridPaging(private val grid: GridFocusRecyclerView, private val next: () -> Unit) {
     private var browseHint: TextView? = null
 
+    fun useSpaceForShelf(hasShelf: Boolean) {
+        val hint = browseHint ?: return
+        hint.visibility = if (hasShelf) View.GONE else View.VISIBLE
+        val margin = if (hasShelf) 0 else grid.context.dp(43f)
+        grid.layoutParams = (grid.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = margin }
+        updateVisibility()
+    }
+
     fun showBrowseHint() {
         val parent = grid.parent as? FrameLayout ?: return
         val height = grid.context.dp(43f)
@@ -110,7 +118,8 @@ internal class GridPaging(private val grid: GridFocusRecyclerView, private val n
     private fun updateVisibility() {
         val show = message.isNotEmpty() && (count == 0 || appending || lastVisible() >= count - 1 || status.hasFocus())
         status.visibility = if (show) View.VISIBLE else View.GONE
-        browseHint?.visibility = if (!show && count > 0 && grid.canScrollVertically(1)) View.VISIBLE else View.GONE
+        browseHint?.visibility = if (!show && count > 0 && grid.canScrollVertically(1) &&
+            (grid.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin != 0) View.VISIBLE else View.GONE
     }
 
     private fun show(text: String, action: (() -> Unit)? = null) {

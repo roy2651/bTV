@@ -17,7 +17,8 @@ internal class LivePlayback(
     val sources: List<LiveSource> = emptyList(),
     val message: String = "",
     val canTryLegacy: Boolean = false,
-    val availableQualities: Set<Int> = emptySet()
+    val availableQualities: Set<Int> = emptySet(),
+    val retryable: Boolean = false
 )
 
 internal object LivePlaybackParser {
@@ -31,9 +32,9 @@ internal object LivePlaybackParser {
                 1, 60004 -> "直播间不存在，请检查房间号"
                 else -> root.optStr("message").take(60).ifBlank { "无法打开直播间（$code）" }
             }
-            return LivePlayback(requestedRoom, message = message)
+            return LivePlayback(requestedRoom, message = message, retryable = code in -599..-500)
         }
-        val data = root.optObj("data") ?: return LivePlayback(requestedRoom, message = "没有直播信息")
+        val data = root.optObj("data") ?: return LivePlayback(requestedRoom, message = "没有直播信息", retryable = true)
         val room = data.optLong("room_id").takeIf { it > 0 } ?: requestedRoom
         if (data.optBool("is_hidden") || data.optBool("is_locked") ||
             (data.optBool("encrypted") && !data.optBool("pwd_verified"))) {
@@ -97,7 +98,7 @@ internal object LivePlaybackParser {
             (matches.take(if (fallback.isEmpty()) 6 else 5) + fallback).take(6)
         }
         return if (sources.isEmpty()) {
-            LivePlayback(room, message = "当前没有可播放的直播线路", canTryLegacy = true)
+            LivePlayback(room, message = "当前没有可播放的直播线路", canTryLegacy = true, retryable = true)
         } else LivePlayback(room, sources, availableQualities = advertised)
     }
 
@@ -111,6 +112,6 @@ internal object LivePlaybackParser {
             val parsed = url.toHttpUrlOrNull()?.takeIf { u -> u.isHttps } ?: return@mapNotNull null
             LiveSource(url, parsed.encodedPath.endsWith(".m3u8", true), data.optInt("current_qn"))
         }.distinctBy { it.url }.take(3)
-        return LivePlayback(room, sources, if (sources.isEmpty()) "未获取到直播地址" else "")
+        return LivePlayback(room, sources, if (sources.isEmpty()) "未获取到直播地址" else "", retryable = sources.isEmpty())
     }
 }

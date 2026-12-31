@@ -151,11 +151,39 @@ object TvDialogs {
         }
     }
 
+    fun input(context: Context, title: String, initial: String = "", submit: (String) -> Unit) {
+        val panel = createPanel(context)
+        val dialog = createDialog(context)
+        val field = android.widget.EditText(context).apply {
+            hint = title
+            setText(initial)
+            setSelection(length())
+            setSingleLine()
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            filters = arrayOf(android.text.InputFilter.LengthFilter(40))
+        }
+        fun finish() {
+            val value = field.text.toString().trim()
+            if (value.isBlank()) return
+            dialog.dismiss()
+            submit(value)
+        }
+        field.setOnEditorActionListener { _, _, _ -> finish(); true }
+        panel.addView(TextView(context).apply { text = title; textSize = 18f; setTextColor(Color.WHITE) })
+        panel.addView(field)
+        panel.addView(makeActionButton(context, "确定") { finish() })
+        showWithWidthRatio(dialog, panel, .54f)
+        field.requestFocus()
+    }
+
     fun showOptionList(
         context: Context,
         title: String,
         options: List<String>,
         currentIndex: Int,
+        focusIndex: Int = currentIndex,
         onSelected: (Int) -> Unit
     ) {
         val dp = context.resources.displayMetrics.density
@@ -172,6 +200,8 @@ object TvDialogs {
 
         container.addView(TextView(context).apply {
             text = title
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -188,7 +218,7 @@ object TvDialogs {
             )
         }
 
-        val safeIdx = currentIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
+        val safeIdx = focusIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
         rv.adapter = object : RecyclerView.Adapter<OptionVH>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): OptionVH {
                 val tv = TextView(parent.context).apply {
@@ -214,7 +244,7 @@ object TvDialogs {
 
             override fun onBindViewHolder(holder: OptionVH, position: Int) {
                 val label = options[position]
-                holder.tv.text = if (position == safeIdx) "$label   ✓" else label
+                holder.tv.text = if (position == currentIndex) "$label   ✓" else label
                 holder.tv.setOnClickListener {
                     dialog.dismiss()
                     onSelected(position)

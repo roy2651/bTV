@@ -33,6 +33,18 @@
             android:layout_height="43dp"
             android:layout_gravity="bottom"
             android:background="@drawable/focus_background_round" />
+        <TextView
+            android:id="@+id/card_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|top"
+            android:layout_margin="6dp"
+            android:background="@drawable/tv_page_status"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="2dp"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:visibility="gone" />
         <ProgressBar
             android:id="@id/progressBar"
             style="?android:progressBarStyleHorizontal"

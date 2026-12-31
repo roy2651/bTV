@@ -25,11 +25,12 @@ object MediaCardMapper {
             coverUrl = if (!v.pic.isNullOrEmpty()) v.pic else v.cover.orEmpty(),
             upName = v.owner?.name.orEmpty().ifEmpty { fallbackUpName },
             pubTimeText = FormatUtils.formatRelativeTime(pubSec),
+            upMid = v.owner?.mid.orEmpty(),
             playCountText = v.stat?.view?.let(FormatUtils::formatCount).orEmpty(),
             danmakuText = v.stat?.danmaku?.let(FormatUtils::formatCount).orEmpty(),
             durationText = FormatUtils.formatDuration(v.duration),
             bvid = v.bvid.orEmpty(),
-            aid = v.aid,
+            aid = v.aid.takeIf { it > 0 } ?: if (epId == 0L && seasonId == 0L) v.id else 0,
             cid = v.cid,
             kind = if (epId > 0 || seasonId > 0) MediaKind.PGC else MediaKind.VIDEO,
             seasonId = seasonId,
@@ -52,7 +53,7 @@ object MediaCardMapper {
         val feedId = if (keyId > 0 && kind != MediaKind.UNSUPPORTED) {
             FeedEntryId.History("${business}_$keyId")
         } else null
-        val resume = if (h.progress > 0L && (h.duration <= 0L || h.progress < h.duration - 5L)) h.progress else 0L
+        val progress = tv.bbll.revive.model.WatchEntry(position = h.progress, duration = h.duration)
         val durLabel = if (h.progress > 0L && h.duration > 0L) {
             "${FormatUtils.formatDuration(h.progress)}/${FormatUtils.formatDuration(h.duration)}"
         } else {
@@ -69,10 +70,13 @@ object MediaCardMapper {
             aid = if (kind == MediaKind.VIDEO) oid else 0L,
             cid = history?.cid ?: 0L,
             epId = if (kind == MediaKind.PGC) history?.epid ?: 0L else 0L,
-            seasonId = if (kind == MediaKind.PGC) history?.seasonId ?: 0L else 0L,
+            seasonId = if (kind == MediaKind.PGC) history?.seasonId?.takeIf { it > 0 } ?: oid else 0L,
             roomId = if (kind == MediaKind.LIVE) oid else 0L,
             upMid = h.author_mid.orEmpty(),
-            resumeSec = if (kind == MediaKind.LIVE) 0L else resume,
+            resumeSec = if (kind == MediaKind.LIVE) 0L else progress.resume,
+            pubTimestampSec = h.view_at,
+            watched = progress.finished,
+            progressPercent = progress.percent,
             feedId = feedId
         )
     }
@@ -92,7 +96,13 @@ object MediaCardMapper {
     )
 
     fun fromWatchLater(v: VideoModel): MediaCardItem =
-        fromVideo(v).copy(feedId = v.aid.takeIf { it > 0 }?.let { FeedEntryId.WatchLater(it) })
+        fromVideo(v).copy(
+            watched = v.progress < 0,
+            progressPercent = tv.bbll.revive.model.WatchEntry(position = v.progress, duration = v.duration).percent,
+            partCount = maxOf(v.videos, v.pages.orEmpty().size),
+            resumeSec = v.progress.coerceAtLeast(0),
+            feedId = v.aid.takeIf { it > 0 }?.let { FeedEntryId.WatchLater(it) }
+        )
 
     fun fromLiveRoom(r: LiveRoomItem): MediaCardItem = MediaCardItem(
         title = r.title.orEmpty(),

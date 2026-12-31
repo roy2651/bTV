@@ -17,18 +17,38 @@ internal fun Fragment.openMediaCard(item: MediaCardItem, launcher: PgcEpisodeLau
     if (act.supportFragmentManager.isStateSaved) return
     launcher.cancelPending()
     when {
-        item.kind == MediaKind.PGC -> launcher.open(item.seasonId, item.title, item.epId, item.resumeSec, item.aid, item.cid)
+        item.kind == MediaKind.PGC -> {
+            val progress = item.progressEntry(act.library.history())
+            val resume = when {
+                item.resumeSec < 0 -> -1L
+                item.feedId is tv.bbll.revive.ui.adapter.FeedEntryId.History && item.epId > 0 ->
+                    (progress?.resume ?: item.resumeSec).takeIf { it > 0 } ?: -1L
+                else -> item.resumeSec
+            }
+            launcher.open(item.seasonId, item.title, if (item.seasonCard) 0 else item.epId, resume, item.aid, item.cid)
+        }
         item.kind == MediaKind.LIVE && item.roomId > 0 ->
             act.openLivePlayer(item.roomId, item.title, item.upName, item.upMid)
         item.kind == MediaKind.USER && (item.upMid.toLongOrNull() ?: 0L) > 0 ->
             act.openUpSpace(item.upMid, item.title)
-        item.kind == MediaKind.VIDEO && (item.bvid.isNotBlank() || item.aid > 0) ->
-            act.openVideoPlayer(item.bvid, item.aid, item.cid, item.title, item.upName, item.resumeSec)
+        item.kind == MediaKind.VIDEO && (item.bvid.isNotBlank() || item.aid > 0) -> {
+                val history = item.feedId is tv.bbll.revive.ui.adapter.FeedEntryId.History
+                val mark = item.progressEntry(act.library.history())
+                val cid = mark?.cid?.takeIf { it > 0 && item.resumeSec >= 0 } ?: item.cid
+                val resume = when {
+                    item.resumeSec < 0 -> -1L
+                    mark != null -> mark.resume.takeIf { it > 0 } ?: -1L
+                    history && item.watched -> -1L
+                    else -> item.resumeSec
+                }
+                act.openVideoPlayer(item.bvid, item.aid, cid, item.title, item.upName, resume,
+                    bypassDetail = item.feedId == null && item.resumeSec != 0L, preferLatestPart = false)
+            }
         else -> Toast.makeText(act, "暂时无法打开此内容", Toast.LENGTH_SHORT).show()
     }
 }
 
-/** Resolve a season only if an episode was not already supplied by the card. */
+/** Open a validated detail page. A deliberate resume skips the extra step. */
 internal class PgcEpisodeLauncher(
     private val fragment: Fragment,
     private val networkManager: NetworkManager
@@ -49,36 +69,37 @@ internal class PgcEpisodeLauncher(
     ) {
         val act = fragment.activity as? MainActivity ?: return
         val request = ++generation
+        if (fragment.view == null) return
         val owner = fragment.viewLifecycleOwner
+        val mid = act.library.owner
+        val stack = act.supportFragmentManager.backStackEntryCount
         fun active() = request == generation &&
             owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            mid == act.library.owner && stack == act.supportFragmentManager.backStackEntryCount &&
             !act.supportFragmentManager.isStateSaved
 
         if (!active()) return
-        if (epId > 0) {
+        if (epId > 0 && resumeSec != 0L) {
             act.openPgcPlayer(epId, seasonId, cid, aid, title, resumeSec)
             return
         }
-        if (seasonId <= 0) {
+        if (seasonId <= 0 && epId <= 0) {
             Toast.makeText(act, "缺少剧集信息，暂时无法播放", Toast.LENGTH_SHORT).show()
             return
         }
-        networkManager.getVideoEpisodes(seasonId, null, object : NetResultCallback<Base2Response<EpisodesDetailModel>> {
+        networkManager.getVideoEpisodes(seasonId.takeIf { it > 0 }, epId.takeIf { seasonId <= 0 }, object : NetResultCallback<Base2Response<EpisodesDetailModel>> {
             override fun onResponse(response: Base2Response<EpisodesDetailModel>?) {
                 if (!active()) return
                 val season = response?.takeIf { it.code == 0 }?.result
-                if (season != null && season.season_id != seasonId) {
+                if (season != null && (season.season_id <= 0 || (seasonId > 0 && season.season_id != seasonId))) {
                     Toast.makeText(act, "返回的剧集与所选作品不符，请刷新后重试", Toast.LENGTH_SHORT).show()
                     return
                 }
-                val first = season?.episodes?.firstOrNull { it != null && it.id > 0L }
-                if (first == null) {
-                    val reason = response?.takeIf { it.code != 0 }?.message.orEmpty()
-                    Toast.makeText(act, reason.ifBlank { "暂无可播放剧集" }, Toast.LENGTH_SHORT).show()
+                if (season == null) {
+                    fragment.notice(response?.message.orEmpty().ifBlank { "获取剧集详情失败" })
                     return
                 }
-                val label = first.long_title.orEmpty().ifBlank { first.title.orEmpty() }
-                act.openPgcPlayer(first.id, seasonId, first.cid, first.aid, "$title $label".trim())
+                fragment.showSeason(act, season, epId, title)
             }
 
             override fun onFailure(th: Throwable?) {
