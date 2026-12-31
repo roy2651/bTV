@@ -82,6 +82,14 @@ class AppPreferences(private val context: Context) {
         get() = PrefUtil.getInt(context, KEY_SUBTITLE_FONT_SIZE, 45)
         set(value) = PrefUtil.putInt(context, KEY_SUBTITLE_FONT_SIZE, value)
 
+    var subtitleColor: Int
+        get() = PrefUtil.getInt(context, KEY_SUBTITLE_COLOR, 0)
+        set(value) = PrefUtil.putInt(context, KEY_SUBTITLE_COLOR, value)
+
+    var subtitlePosition: Int
+        get() = PrefUtil.getInt(context, KEY_SUBTITLE_POSITION, 0)
+        set(value) = PrefUtil.putInt(context, KEY_SUBTITLE_POSITION, value)
+
     var showDebug: Boolean
         get() = PrefUtil.getBoolean(context, KEY_SHOW_DEBUG, false)
         set(value) = PrefUtil.putBoolean(context, KEY_SHOW_DEBUG, value)
@@ -246,6 +254,8 @@ class AppPreferences(private val context: Context) {
         const val KEY_VIDEO_CODEC = "videoCodec"
         const val KEY_DEFAULT_SUBTITLE = "defaultSubtitle"
         const val KEY_SUBTITLE_FONT_SIZE = "subtitleFontSize"
+        const val KEY_SUBTITLE_COLOR = "subtitleColor"
+        const val KEY_SUBTITLE_POSITION = "subtitlePosition"
         const val KEY_SHOW_DEBUG = "showDebug"
         const val KEY_SHOW_VIDEO_DETAIL = "showVideoDetail"
         const val KEY_SHOW_BOTTOM_PROGRESS = "showBottomProgressBar"

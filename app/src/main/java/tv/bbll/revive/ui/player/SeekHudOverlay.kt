@@ -43,6 +43,8 @@ class SeekHudOverlay(private val rootContainer: ViewGroup, private val scope: Co
         if (aid <= 0 || cid <= 0) return
         boundCid = cid
         pending = scope.launch {
+            // Let the media connections start before loading the optional preview index.
+            kotlinx.coroutines.delay(1_500)
             val result = api.seekSheet(aid, cid)
             if (boundCid == cid) {
                 sheet = result
@@ -238,10 +240,18 @@ class SeekHudOverlay(private val rootContainer: ViewGroup, private val scope: Co
         }
     }
 
+    fun discardPreview() {
+        expected = -1
+        clearPage()
+    }
+
     fun hideAnimated() {
         expected = -1
         container?.animate()?.alpha(0f)?.setDuration(200L)?.withEndAction {
-            container?.visibility = View.GONE
+            if (expected < 0) {
+                container?.visibility = View.GONE
+                clearPage()
+            }
         }?.start()
     }
 }

@@ -9,6 +9,8 @@ import com.google.gson.annotations.SerializedName;
 public final class EpisodeModel implements Serializable {
 
     public com.google.gson.JsonObject rights;
+    @SerializedName("skip")
+    public com.google.gson.JsonElement skip;
     @SerializedName("aid")
     private long aid;
 

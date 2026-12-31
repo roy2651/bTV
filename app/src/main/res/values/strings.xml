@@ -74,4 +74,8 @@ https://github.com/roy2651/bTV"</string>
     <string name="video_quality">画质</string>
     <string name="wednesday">周三</string>
     <string name="zone">分区</string>
+    <string name="hold_speed">▶▶　2.0×　松开恢复</string>
+    <string name="prompt_seconds">%1$d 秒</string>
+    <string name="skip_controls">确定立即跳过　·　返回取消</string>
+    <string name="next_controls">返回取消本次连播</string>
 </resources>

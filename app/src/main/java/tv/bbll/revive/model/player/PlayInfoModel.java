@@ -15,7 +15,7 @@ public final class PlayInfoModel implements Serializable {
     @SerializedName("accept_quality")
     private ArrayList<Integer> accept_quality;
 
-    @SerializedName("clip_info_list")
+    @SerializedName(value = "clip_info_list", alternate = {"clipInfoList"})
     private ArrayList<SkipSegment> clip_info_list;
 
     public final ArrayList<SkipSegment> getClip_info_list() {

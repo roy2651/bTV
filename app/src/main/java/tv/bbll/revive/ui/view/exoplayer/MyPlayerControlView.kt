@@ -402,7 +402,10 @@ class MyPlayerControlView @JvmOverloads constructor(
     fun togglePlayPause() {
         val p = player ?: return
         if (isLiveMode && onRetryLive?.invoke() == true) return
-        if (shouldPause(p)) p.pause() else p.play()
+        if (shouldPause(p)) p.pause() else {
+            if (!isLiveMode && p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+            p.play()
+        }
         updatePlayPauseButton()
     }
 

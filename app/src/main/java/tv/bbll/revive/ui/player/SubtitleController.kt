@@ -1,6 +1,9 @@
 package tv.bbll.revive.ui.player
 
 import android.util.TypedValue
+import android.view.Gravity
+import android.widget.FrameLayout
+import tv.bbll.revive.util.dp
 import android.view.View
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +19,9 @@ class SubtitleController(
     private val scope: CoroutineScope,
     private val extApi: BiliExtApi
 ) {
+    private var position = 0
+    private var controls = false
+    private var previewUntil = 0L
     private var loadJob: Job? = null
     private var cues: List<BiliExtApi.SubtitleCue> = emptyList()
     private var enabled: Boolean = false
@@ -43,16 +49,46 @@ class SubtitleController(
         }
     }
 
-    fun configure(isEnabled: Boolean, fontSizePref: Int) {
+    fun configure(isEnabled: Boolean, fontSizePref: Int, color: Int, placement: Int, preview: Boolean = false) {
+        subtitleTextView.setTextColor(colors.getOrNull(color)?.second ?: colors.first().second)
+        position = placement.takeIf { it in placements.indices } ?: 0
+        subtitleTextView.gravity = Gravity.CENTER
+        subtitleTextView.setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
+        layoutSubtitle()
         enabled = isEnabled
         // Map original BBLL preference (35..55) to readable TV sp size (~20..32sp)
         val spSize = (fontSizePref.coerceIn(30, 60) * 0.58f)
         subtitleTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
         if (enabled && cues.isEmpty() && cueJob?.isActive != true) select(selected)
-        if (!enabled) {
+        previewUntil = if (preview) android.os.SystemClock.elapsedRealtime() + 2200 else 0L
+        if (preview) {
+            subtitleTextView.text = "字幕效果预览"
+            subtitleTextView.visibility = View.VISIBLE
+        } else if (!enabled) {
             subtitleTextView.visibility = View.GONE
             subtitleTextView.text = ""
         }
+    }
+
+    fun onControlsChanged(visible: Boolean) {
+        controls = visible
+        layoutSubtitle()
+    }
+
+    private fun layoutSubtitle() {
+        val context = subtitleTextView.context
+        val params = subtitleTextView.layoutParams as FrameLayout.LayoutParams
+        params.gravity = Gravity.CENTER_HORIZONTAL or if (position == 2) Gravity.TOP else Gravity.BOTTOM
+        params.topMargin = if (position == 2) context.dp(56f) else 0
+        params.bottomMargin = when {
+            position == 2 -> 0
+            controls -> context.dp(126f)
+            position == 1 -> context.dp(85f)
+            else -> context.dp(32f)
+        }
+        params.marginStart = context.dp(32f)
+        params.marginEnd = params.marginStart
+        subtitleTextView.layoutParams = params
     }
 
     fun load(aid: Long?, bvid: String?, cid: Long) {
@@ -76,6 +112,8 @@ class SubtitleController(
     }
 
     fun onPositionTick(positionMs: Long) {
+        if (previewUntil > 0 && android.os.SystemClock.elapsedRealtime() < previewUntil) return
+        previewUntil = 0L
         if (!enabled || cues.isEmpty()) {
             if (subtitleTextView.visibility != View.GONE) {
                 subtitleTextView.visibility = View.GONE
@@ -102,10 +140,17 @@ class SubtitleController(
         tracks = emptyList()
         cues = emptyList()
         loadedCid = 0L
+        previewUntil = 0L
         subtitleTextView.visibility = View.GONE
     }
 
     companion object {
+        internal val colors = listOf(
+            "白色" to 0xFFFFFFFF.toInt(), "暖黄" to 0xFFFFE584.toInt(),
+            "浅蓝" to 0xFF89DFFF.toInt(), "薄荷绿" to 0xFF99F9C4.toInt()
+        )
+        internal val placements = listOf("底部", "底部上移", "顶部")
+
         fun findCueAt(cues: List<BiliExtApi.SubtitleCue>, positionMs: Long): BiliExtApi.SubtitleCue? {
             var lo = 0
             var hi = cues.lastIndex

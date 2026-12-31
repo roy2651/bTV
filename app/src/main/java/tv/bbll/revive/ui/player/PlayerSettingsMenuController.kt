@@ -47,7 +47,7 @@ internal class PlayerSettingsMenuController(
         fun onScreenRatioSelected(ratio: String)
         fun subtitles(): SubtitleController?
         fun onSubtitleToggled(enabled: Boolean)
-        fun onSubtitleFontSizeChanged(size: Int)
+        fun onSubtitleStyleChanged()
         fun onCodecChanged()
         fun onContinuationSelected(type: Int)
         fun onPlaySettingsChanged()
@@ -94,9 +94,12 @@ internal class PlayerSettingsMenuController(
                     click()
                 }
             }
+            val ratio = MyPlayerSettingView.Option("画面比例", callbacks.getSelectedScreenRatio(),
+                R.drawable.icon_screen_ratio, hasSubmenu = true) { showScreenRatioSubMenu() }
             if (live) {
                 action("直播选台与关注", R.drawable.icon_order_all_play, onRooms)
                 action("切换线路", R.drawable.icon_setting, onLines)
+                items += ratio
                 items += MyPlayerSettingView.Option("弹幕设置", iconRes = R.drawable.icon_dm_enable, hasSubmenu = true) {
                     showDanmakuSubMenu(push = true)
                 }
@@ -124,6 +127,7 @@ internal class PlayerSettingsMenuController(
                     }
                     settingView.pushSubMenu("播放顺序", options, modes.keys.indexOf(current).coerceAtLeast(0))
                 }
+                items += ratio
                 if (!series) {
                     action("UP 主主页", R.drawable.icon_user, onProfile)
                     action("点赞、投币、收藏", R.drawable.icon_like, onInteraction)
@@ -165,7 +169,7 @@ internal class PlayerSettingsMenuController(
                 hasSubmenu = true
             ) { showCodecSubMenu() },
             MyPlayerSettingView.Option(
-                title = "画面缩放",
+                title = "画面比例",
                 value = callbacks.getSelectedScreenRatio(),
                 iconRes = R.drawable.icon_screen_ratio,
                 hasSubmenu = true
@@ -257,6 +261,11 @@ internal class PlayerSettingsMenuController(
     }
 
     private fun showSubtitleSubMenu() {
+        val focus = if (appPrefs.defaultSubtitle) (callbacks.subtitles()?.selected ?: 0) + 1 else 0
+        settingView.pushSubMenu("字幕", subtitleOptions(), focus, ::subtitleOptions)
+    }
+
+    private fun subtitleOptions(): List<MyPlayerSettingView.Option> {
         val cur = appPrefs.defaultSubtitle
         val control = callbacks.subtitles()
         val tracks = control?.names.orEmpty()
@@ -286,7 +295,29 @@ internal class PlayerSettingsMenuController(
                 }, offsets.indexOf(control.offsetMs))
             }
         }
-        settingView.pushSubMenu("字幕", items, if (cur) (control?.selected ?: 0) + 1 else 0)
+        fun style(title: String, choices: List<String>, selected: Int, save: (Int) -> Unit) {
+            val current = selected.coerceIn(choices.indices)
+            items += MyPlayerSettingView.Option(title, choices[current], hasSubmenu = true) {
+                settingView.pushSubMenu(title, choices.mapIndexed { index, label ->
+                    MyPlayerSettingView.Option(label, isChecked = index == current) {
+                        save(index)
+                        callbacks.onSubtitleStyleChanged()
+                        settingView.popOrHide()
+                    }
+                }, current)
+            }
+        }
+        val sizes = listOf(35, 40, 45, 50, 55)
+        style("字幕字号", sizes.map { it.toString() }, sizes.indexOf(appPrefs.subtitleFontSize)) {
+            appPrefs.subtitleFontSize = sizes[it]
+        }
+        style("字幕颜色", SubtitleController.colors.map { it.first }, appPrefs.subtitleColor) {
+            appPrefs.subtitleColor = it
+        }
+        style("字幕位置", SubtitleController.placements, appPrefs.subtitlePosition) {
+            appPrefs.subtitlePosition = it
+        }
+        return items
     }
 
     private fun showCodecSubMenu() {
@@ -313,7 +344,7 @@ internal class PlayerSettingsMenuController(
                 settingView.popOrHide()
             }
         }
-        settingView.pushSubMenu("画面缩放", items, curIdx)
+        settingView.pushSubMenu("画面比例", items, curIdx)
     }
 
     private fun buildDanmakuOptions(): List<MyPlayerSettingView.Option> {
@@ -508,7 +539,7 @@ internal class PlayerSettingsMenuController(
                 settingView.pushSubMenu("字幕字号", sizes.map { sz ->
                     MyPlayerSettingView.Option(sz.toString(), isChecked = (sz == subFontSize)) {
                         appPrefs.subtitleFontSize = sz
-                        callbacks.onSubtitleFontSizeChanged(sz)
+                        callbacks.onSubtitleStyleChanged()
                         settingView.popOrHide()
                     }
                 }, curIdx)

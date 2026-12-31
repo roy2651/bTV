@@ -1,5 +1,8 @@
 package tv.bbll.revive.ui.player
 
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewConfiguration
 import android.view.KeyEvent
 import android.view.View
 import tv.bbll.revive.data.prefs.AppPreferences
@@ -9,14 +12,17 @@ import tv.bbll.revive.ui.view.exoplayer.MyPlayerView
  * Centralizes TV remote key event routing for [VideoPlayerFragment], keeping overlay priority
  * (settings -> related -> comments -> skip-clip -> controls -> seek/back guard) deterministic.
  */
-class PlayerKeyDispatcher(
+internal class PlayerKeyDispatcher(
     private val playerViewProvider: () -> MyPlayerView,
     private val appPrefs: AppPreferences,
     private val isLiveProvider: () -> Boolean,
     private val currentFocusProvider: () -> View?,
     private val relatedControllerProvider: () -> PlayerRelatedController?,
     private val commentsControllerProvider: () -> PlayerCommentsController?,
-    private val skipClipControllerProvider: () -> SkipClipController?,
+    private val onCancelPrompt: () -> Boolean,
+    private val onConfirmSkip: () -> Boolean,
+    private val canBoost: () -> Boolean,
+    private val onBoost: (Boolean) -> Unit,
     private val onRetryFailedPlayback: () -> Boolean,
     private val onTogglePlayPause: () -> Unit,
     private val onOpenSettingsMenu: () -> Unit,
@@ -25,7 +31,41 @@ class PlayerKeyDispatcher(
     private val onSmoothSeek: (deltaSec: Int) -> Unit
 ) {
 
+    private var consumedPromptKey: Int? = null
+    private val right = RightPress()
+    private val handler = Handler(Looper.getMainLooper())
+    private val startBoost = Runnable {
+        if (!canBoost()) cancelRight() else if (right.hold()) onBoost(true)
+    }
+
+    fun cancelRight() {
+        finishRight(cancelled = true)
+    }
+
+    private fun finishRight(cancelled: Boolean) {
+        handler.removeCallbacks(startBoost)
+        val boosted = right.boosted
+        val seek = right.finish(cancelled)
+        if (boosted) onBoost(false)
+        if (seek) onSmoothSeek(appPrefs.seekIntervalSec)
+    }
+
     fun dispatch(event: KeyEvent): Boolean {
+        if (event.keyCode == consumedPromptKey) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                consumedPromptKey = null
+                return true
+            }
+            if (event.repeatCount > 0) return true
+            consumedPromptKey = null
+        }
+        if (right.pressed) {
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (event.action == KeyEvent.ACTION_UP) finishRight(event.isCanceled)
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_DOWN) cancelRight()
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return false
         val playerView = playerViewProvider()
         if (playerView.settingView.visibility == View.VISIBLE) {
@@ -51,6 +91,17 @@ class PlayerKeyDispatcher(
             ctrl.resetAutoHide()
         }
         val isLive = isLiveProvider()
+        if (!isLive && !ctrl.isControllerVisible()) {
+            val handled = when (event.keyCode) {
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> onCancelPrompt()
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> onConfirmSkip()
+                else -> false
+            }
+            if (handled) {
+                consumedPromptKey = event.keyCode
+                return true
+            }
+        }
 
         if (isLive && !ctrl.isControllerVisible()) {
             when (event.keyCode) {
@@ -125,16 +176,20 @@ class PlayerKeyDispatcher(
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (!ctrl.isControllerVisible() && !isLive) {
-                    onSmoothSeek(appPrefs.seekIntervalSec)
+                    if (canBoost()) {
+                        if (event.repeatCount == 0 && right.start()) {
+                            handler.postDelayed(startBoost, ViewConfiguration.getLongPressTimeout().toLong())
+                        }
+                    } else {
+                        onSmoothSeek(appPrefs.seekIntervalSec)
+                    }
                     true
                 } else {
                     false
                 }
             }
             KeyEvent.KEYCODE_BACK -> {
-                if (skipClipControllerProvider()?.handleBackKey() == true) {
-                    true
-                } else if (ctrl.isControllerVisible()) {
+                if (ctrl.isControllerVisible()) {
                     ctrl.hide()
                     true
                 } else if (ctrl.wasRecentlyHidden(1000L)) {
