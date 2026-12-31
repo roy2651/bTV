@@ -1034,16 +1034,7 @@ public final class NetworkManager {
 
     public final void getVideoPlayInfo(Long l7, String str, long j7, int i4, int i7, int i8, final NetResultCallback<BaseResponse<PlayInfoModel>> callback) {
         Intrinsics.checkNotNullParameter(callback, "callback");
-        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
-        String str2 = null;
-        if (!arrayList.isEmpty()) {
-            for (Cookie c0937j : arrayList) {
-                if (Intrinsics.areEqual(c0937j.name(), "SESSDATA")) {
-                    str2 = c0937j.value();
-                }
-            }
-        }
-        this.netService.getVideoPlayInfo(l7, str, j7, i4, i7, i8, 0, str2).enqueue(new Callback<BaseResponse<PlayInfoModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoPlayInfo.1
+        this.netService.getVideoPlayInfo(l7, str, j7, i4, i7, i8, 0).enqueue(new Callback<BaseResponse<PlayInfoModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoPlayInfo.1
             @Override // retrofit2.Callback
             public void onFailure(Call<BaseResponse<PlayInfoModel>> call, Throwable t7) {
                 Intrinsics.checkNotNullParameter(call, "call");
@@ -1062,16 +1053,7 @@ public final class NetworkManager {
 
     public final void getVideoPlayPgcInfo(Long l7, String str, Long l8, Long l9, int i4, int i7, int i8, final NetResultCallback<Base2Response<PlayInfoModel>> callback) {
         Intrinsics.checkNotNullParameter(callback, "callback");
-        ArrayList<Cookie> arrayList = (ArrayList) this.cookiePersistor.loadAll();
-        String str2 = null;
-        if (!arrayList.isEmpty()) {
-            for (Cookie c0937j : arrayList) {
-                if (Intrinsics.areEqual(c0937j.name(), "SESSDATA")) {
-                    str2 = c0937j.value();
-                }
-            }
-        }
-        this.netService.getVideoPlayPgcInfo(l7, str, l8, l9, i4, i7, i8, 0, str2, "BROWSER", 0).enqueue(new Callback<Base2Response<PlayInfoModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoPlayPgcInfo.1
+        this.netService.getVideoPlayPgcInfo(l7, str, l8, l9, i4, i7, i8, 0, "BROWSER", 0).enqueue(new Callback<Base2Response<PlayInfoModel>>() { // from class: tv.bbll.revive.network.NetworkManager.getVideoPlayPgcInfo.1
             @Override // retrofit2.Callback
             public void onFailure(Call<Base2Response<PlayInfoModel>> call, Throwable t7) {
                 Intrinsics.checkNotNullParameter(call, "call");

@@ -19,6 +19,7 @@ import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.network.response.GetLaneWrapper
 import tv.bbll.revive.network.response.GetTimeLineWrapper
 import tv.bbll.revive.ui.MainActivity
+import tv.bbll.revive.ui.adapter.MediaCardMapper
 import tv.bbll.revive.ui.view.GridFocusRecyclerView
 import tv.bbll.revive.ui.view.GridPaging
 import tv.bbll.revive.ui.view.RefreshSpinnerOverlay
@@ -210,16 +211,15 @@ class SeriesLaneFragment : Fragment() {
                         val items = mod.items.orEmpty()
                             .filter { !it.title.isNullOrBlank() && !it.cover.isNullOrBlank() }
                             .map {
+                                val card = MediaCardMapper.fromLaneItem(it)
                                 SeriesPosterCard(
-                                    title = it.title.orEmpty(),
-                                    subtitle = it.subTitle.orEmpty()
-                                        .ifEmpty { it.desc.orEmpty() }
-                                        .ifEmpty { it.new_ep?.index_show.orEmpty() },
-                                    coverUrl = it.cover.orEmpty(),
+                                    title = card.title,
+                                    subtitle = card.upName.ifEmpty { card.durationText },
+                                    coverUrl = card.coverUrl,
                                     badgeText = it.badge_info?.text.orEmpty(),
                                     badgeColorHex = it.badge_info?.bg_color.orEmpty(),
-                                    seasonId = it.season_id,
-                                    epId = it.epId
+                                    seasonId = card.seasonId,
+                                    epId = card.epId
                                 )
                             }
                         val title = mod.title.orEmpty().trim()

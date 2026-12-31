@@ -47,7 +47,7 @@ class DynamicFragment : Fragment(), Refreshable {
         val avatarUrl: String?
     )
 
-    private lateinit var leftRecycler: RecyclerView
+    private lateinit var leftRecycler: GridFocusRecyclerView
     private lateinit var rightRecycler: GridFocusRecyclerView
     private lateinit var paging: GridPaging
     private lateinit var upAdapter: DynamicUpListAdapter
@@ -57,6 +57,7 @@ class DynamicFragment : Fragment(), Refreshable {
     private var selectedUid: String? = null
     private val feedRequests = DynamicFeedRequests()
     private var pendingFocusFollowingList = false
+    private var focusGeneration = 0
     private val upLatestPubCache by lazy {
         UpLatestPubCache(File(requireContext().applicationContext.cacheDir, UpLatestPubCache.CACHE_FILE_NAME))
     }
@@ -74,12 +75,17 @@ class DynamicFragment : Fragment(), Refreshable {
 
         val leftLayoutManager = LinearLayoutManager(requireContext())
         leftRecycler.layoutManager = leftLayoutManager
-        (leftRecycler as? GridFocusRecyclerView)?.apply {
+        leftRecycler.apply {
             setItemViewCacheSize(16)
             enableLinearVerticalNavigation = true
             trapTopEdge = true
             onRequestLoadMore = { upListLoader.loadNextFollowingPage() }
-            onRightEdgeFocusSearch = { rightRecycler.getChildAt(0) ?: rightRecycler }
+            onRightEdgeFocusSearch = {
+                pendingFocusFollowingList = false
+                focusGeneration++
+                rightRecycler.findViewHolderForAdapterPosition(rightRecycler.lastAdapterPos)?.itemView
+                    ?: rightRecycler.getChildAt(0) ?: rightRecycler
+            }
         }
 
         upListLoader = DynamicUpListLoader(
@@ -91,12 +97,17 @@ class DynamicFragment : Fragment(), Refreshable {
             upLatestPubCache = upLatestPubCache,
             isHostAlive = { isAdded && this.view === view },
             selectedUidProvider = { selectedUid },
-            onSubmitList = { list, keepUid -> upAdapter.submitList(list, keepUid) },
-            onAppendItems = { more -> upAdapter.appendItems(more) },
+            onSubmitList = { list, keepUid ->
+                upAdapter.submitList(list, keepUid, retainMissing = upListLoader.canLoadMore())
+            },
+            onAppendItems = { more ->
+                upAdapter.appendItems(more)
+                upAdapter.setSelectedUid(selectedUid)
+            },
             onFocusFirstUpIfPending = { hasUps ->
                 if (pendingFocusFollowingList) {
                     pendingFocusFollowingList = false
-                    focusLeftItem(if (hasUps && upAdapter.itemCount > 1) 1 else 0)
+                    if (leftRecycler.hasFocus()) focusLeftItem(if (hasUps && upAdapter.itemCount > 1) 1 else 0)
                 }
             }
         )
@@ -108,6 +119,7 @@ class DynamicFragment : Fragment(), Refreshable {
         ) { entry ->
             if (entry.uid != selectedUid) videoAdapter.submitList(emptyList())
             selectedUid = entry.uid
+            rightRecycler.lastAdapterPos = 0
             rightRecycler.scrollToPosition(0)
             if (entry.uid == null) {
                 upListLoader.loadAll()
@@ -140,6 +152,13 @@ class DynamicFragment : Fragment(), Refreshable {
             )
         }
         rightRecycler.adapter = videoAdapter
+        rightRecycler.onLeftEdgeEscape = {
+            // The UP list can be re-sorted while browsing videos. Resolve the current row by UID.
+            pendingFocusFollowingList = false
+            focusGeneration++
+            val target = upAdapter.positionForUid(selectedUid)
+            leftRecycler.moveFocusToPosition(target, isAlive = { this.view === view && leftRecycler.hasFocus() })
+        }
 
         paging = GridPaging(rightRecycler) { loadVideos(append = true) }
 
@@ -166,8 +185,9 @@ class DynamicFragment : Fragment(), Refreshable {
     }
 
     fun focusFollowingList() {
-        if (!isAdded || !::leftRecycler.isInitialized) return
+        if (!isAdded || view == null || !::leftRecycler.isInitialized) return
         if (upAdapter.itemCount > 1) {
+            pendingFocusFollowingList = false
             focusLeftItem(1)
         } else {
             pendingFocusFollowingList = true
@@ -262,12 +282,14 @@ class DynamicFragment : Fragment(), Refreshable {
     }
 
     private fun focusLeftItem(targetPos: Int) {
-        if (!::leftRecycler.isInitialized) return
-        leftRecycler.scrollToPosition(targetPos)
-        leftRecycler.post {
-            if (!isAdded) return@post
-            leftRecycler.findViewHolderForAdapterPosition(targetPos)?.itemView?.requestFocus()
-                ?: leftRecycler.getChildAt(0)?.requestFocus()
+        val root = view ?: return
+        val token = ++focusGeneration
+        val list = leftRecycler
+        list.post {
+            if (view !== root || token != focusGeneration || rightRecycler.hasFocus()) return@post
+            list.moveFocusToPosition(targetPos, isAlive = {
+                view === root && token == focusGeneration && list.hasFocus()
+            })
         }
     }
 

@@ -10,7 +10,7 @@ import com.google.gson.annotations.SerializedName;
 /* JADX INFO: loaded from: classes.dex */
 public final class DashMediaModel implements Serializable {
 
-    @SerializedName("backup_url")
+    @SerializedName(value = "backup_url", alternate = {"backupUrl"})
     private ArrayList<String> backup_url;
 
     @SerializedName("bandwidth")
@@ -34,7 +34,7 @@ public final class DashMediaModel implements Serializable {
     @SerializedName("width")
     private int width;
 
-    @SerializedName("base_url")
+    @SerializedName(value = "base_url", alternate = {"baseUrl"})
     private String base_url = "";
 
     @SerializedName("mime_type")
@@ -116,12 +116,13 @@ public final class DashMediaModel implements Serializable {
     public final ArrayList<String> playableURLs() {
         String base = this.base_url;
         ArrayList<String> arrayList = this.backup_url;
-        Intrinsics.checkNotNullParameter(base, "base");
         ArrayList<String> arrayList2 = new ArrayList<>();
         if (arrayList != null) {
-            arrayList2.addAll(arrayList);
+            for (String url : arrayList) {
+                if (url != null && !url.trim().isEmpty()) arrayList2.add(url);
+            }
         }
-        arrayList2.add(base);
+        if (base != null && !base.trim().isEmpty()) arrayList2.add(base);
         Collections.sort(arrayList2, (str, str2) -> {
             boolean isPcdn1 = str != null && (str.contains("szbdyd.com") || str.contains("mcdn.bilivideo."));
             boolean isPcdn2 = str2 != null && (str2.contains("szbdyd.com") || str2.contains("mcdn.bilivideo."));

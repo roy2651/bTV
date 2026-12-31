@@ -15,6 +15,51 @@ class PlaybackSessionTest {
     private val b = PlaybackMedia(aid = 2, cid = 202, epId = 22)
     private val c = PlaybackMedia(aid = 3, cid = 303, epId = 33)
 
+    @Test fun qualityChangeCanFailOrBeSupersededWithoutReplacingThePlayingEpisode() {
+        val session = PlaybackSession()
+        val first = session.begin(a)
+        session.activate(first) {}
+        val unavailable = session.reload(120)!!
+        assertEquals(120, unavailable.switchQuality)
+        assertTrue(session.fail(unavailable))
+        assertSame(first, session.active)
+        assertTrue(session.accepts(first))
+        val delayed = session.reload(64)!!
+        val next = session.begin(b)
+        assertFalse(session.activate(delayed) { error("Stale quality response") })
+        assertNull(next.switchQuality)
+        assertTrue(session.activate(next) {})
+    }
+
+    @Test fun changingAudioDuringAQualitySwitchKeepsTheQualityAndAcceptsLateDetails() {
+        val session = PlaybackSession()
+        val original = session.begin(a, 90_000L)
+        session.activate(original) {}
+        val quality = session.reload(64)!!
+        assertTrue(session.accepts(original))
+        val audio = session.reload()!!
+        assertTrue(audio.isReload)
+        assertEquals(64, audio.switchQuality)
+        assertFalse(session.activate(quality) { error("Superseded stream") })
+        assertTrue(session.activate(audio) {})
+        assertTrue(session.accepts(original))
+        assertSame(original, session.active)
+        assertNull(session.pending)
+    }
+
+    @Test fun endingCancelsOnlyReloadsAndProtectsAnExplicitEpisodeSelection() {
+        val session = PlaybackSession()
+        session.activate(session.begin(a)) {}
+        val quality = session.reload(120)!!
+        session.onPlaybackEnded()
+        assertNull(session.pending)
+        assertFalse(session.activate(quality) { error("Playback already ended") })
+        val episode = session.begin(b, 30_000L)
+        session.onPlaybackEnded()
+        assertNull(session.reload(80))
+        assertSame(episode, session.pending)
+    }
+
     @Test
     fun progressBelongsToOldEpisodeThroughTimeoutFailureAndSourceReplacement() {
         val session = PlaybackSession()

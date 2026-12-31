@@ -28,6 +28,7 @@ import tv.bbll.revive.network.NetResultCallback
 import tv.bbll.revive.network.NetworkManager
 import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.network.response.GetAllSeriesWrapper
+import tv.bbll.revive.ui.adapter.MediaCardMapper
 import tv.bbll.revive.ui.dialog.TvDialogs
 import tv.bbll.revive.ui.view.GridFocusRecyclerView
 import tv.bbll.revive.ui.view.GridPaging
@@ -228,7 +229,7 @@ class AllSeriesFragment : Fragment() {
     }
 
     private fun openSeriesItem(item: LaneItemModel) {
-        pgcLauncher.open(item.season_id, item.title.orEmpty(), item.epId)
+        openMediaCard(MediaCardMapper.fromLaneItem(item), pgcLauncher)
     }
 
     private fun buildFiltersForType(type: Int): List<AllSeriesFilterModel> =

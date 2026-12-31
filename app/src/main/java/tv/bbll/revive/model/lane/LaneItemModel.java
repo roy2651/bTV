@@ -48,7 +48,7 @@ public final class LaneItemModel implements Serializable {
     @SerializedName("title")
     private String title = "";
 
-    @SerializedName("subTitle")
+    @SerializedName(value = "subTitle", alternate = {"sub_title"})
     private String subTitle = "";
 
     public final BadgeInfoModel getBadge_info() {

@@ -29,10 +29,12 @@ class DynamicUpListAdapter(
 
     private val items = mutableListOf<UpEntry>()
     private var selectedPos = 0
+    private var retainedUid: String? = null
 
     fun removeByUid(uid: String): Int {
         val idx = items.indexOfFirst { it.uid == uid }
         if (idx < 0) return -1
+        if (uid == retainedUid) retainedUid = null
         items.removeAt(idx)
         if (selectedPos == idx) {
             selectedPos = 0
@@ -44,9 +46,12 @@ class DynamicUpListAdapter(
         return idx
     }
 
+    fun positionForUid(uid: String?): Int =
+        if (uid == null) 0 else items.indexOfFirst { it.uid == uid }.coerceAtLeast(0)
+
     fun setSelectedUid(uid: String?) {
         val old = selectedPos
-        val next = if (uid == null) 0 else items.indexOfFirst { it.uid == uid }.takeIf { it >= 0 } ?: 0
+        val next = positionForUid(uid)
         if (old != next) {
             selectedPos = next
             if (old in items.indices) notifyItemChanged(old)
@@ -54,7 +59,14 @@ class DynamicUpListAdapter(
         }
     }
 
-    fun submitList(newItems: List<UpEntry>, keepSelectedUid: String? = null) {
+    fun submitList(incoming: List<UpEntry>, keepSelectedUid: String? = null, retainMissing: Boolean = false) {
+        // A refresh can load just page one while the right side still shows a later UP.
+        // Keep that row at the end until its real page supplies the correct position.
+        val retained = if (retainMissing && keepSelectedUid != null && incoming.none { it.uid == keepSelectedUid }) {
+            items.firstOrNull { it.uid == keepSelectedUid }
+        } else null
+        retainedUid = retained?.uid
+        val newItems = if (retained == null) incoming else incoming + retained
         val oldSelectedPos = selectedPos
         val newSelectedPos = if (keepSelectedUid == null) {
             0
@@ -88,6 +100,11 @@ class DynamicUpListAdapter(
 
     fun appendItems(moreItems: List<UpEntry>) {
         if (moreItems.isEmpty()) return
+        if (retainedUid != null) {
+            val selected = items.getOrNull(selectedPos)?.uid
+            submitList(items.dropLast(1) + moreItems, selected, retainMissing = true)
+            return
+        }
         val start = items.size
         items.addAll(moreItems)
         notifyItemRangeInserted(start, moreItems.size)

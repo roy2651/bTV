@@ -66,7 +66,12 @@ internal class PgcEpisodeLauncher(
         networkManager.getVideoEpisodes(seasonId, null, object : NetResultCallback<Base2Response<EpisodesDetailModel>> {
             override fun onResponse(response: Base2Response<EpisodesDetailModel>?) {
                 if (!active()) return
-                val first = response?.takeIf { it.code == 0 }?.result?.episodes?.firstOrNull { it.id > 0L }
+                val season = response?.takeIf { it.code == 0 }?.result
+                if (season != null && season.season_id != seasonId) {
+                    Toast.makeText(act, "返回的剧集与所选作品不符，请刷新后重试", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val first = season?.episodes?.firstOrNull { it != null && it.id > 0L }
                 if (first == null) {
                     val reason = response?.takeIf { it.code != 0 }?.message.orEmpty()
                     Toast.makeText(act, reason.ifBlank { "暂无可播放剧集" }, Toast.LENGTH_SHORT).show()

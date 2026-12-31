@@ -40,13 +40,14 @@ object StreamSelector {
         dash: DashInfoModel,
         preferredAudio: String
     ): DashMediaModel? {
-        val standardAudios = dash.audio.orEmpty()
+        fun playable(track: DashMediaModel) = track.playableURLs().isNotEmpty()
+        val standardAudios = dash.audio.orEmpty().filterNotNull().filter(::playable)
         when (preferredAudio) {
             "Hi-Res" -> {
-                dash.flac?.audio?.let { return it }
+                dash.flac?.audio?.takeIf(::playable)?.let { return it }
             }
             "杜比全景声" -> {
-                dash.dolby?.audio?.firstOrNull()?.let { return it }
+                dash.dolby?.audio.orEmpty().filterNotNull().firstOrNull(::playable)?.let { return it }
             }
             "192Kbps" -> {
                 standardAudios.firstOrNull { it.id == 30280 }?.let { return it }
@@ -58,6 +59,6 @@ object StreamSelector {
                 standardAudios.firstOrNull { it.id == 30216 }?.let { return it }
             }
         }
-        return standardAudios.maxByOrNull { it.bandwidth } ?: standardAudios.firstOrNull()
+        return standardAudios.maxByOrNull { it.bandwidth }
     }
 }

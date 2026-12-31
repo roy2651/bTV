@@ -6,7 +6,6 @@
     <id name="button_category" />
     <id name="button_check_result" />
     <id name="button_choose_episode" />
-    <id name="button_close" />
     <id name="button_close_related" />
     <id name="button_coin" />
     <id name="button_collection" />
@@ -16,7 +15,6 @@
     <id name="button_home" />
     <id name="button_like" />
     <id name="button_live" />
-    <id name="button_live_settings" />
     <id name="button_me" />
     <id name="button_more" />
     <id name="button_more_info" />
@@ -33,8 +31,6 @@
     <id name="button_radio_5" />
     <id name="button_radio_6" />
     <id name="button_radio_7" />
-    <id name="button_related" />
-    <id name="button_repeat" />
     <id name="button_rewind" />
     <id name="button_search" />
     <id name="button_setting" />
@@ -43,9 +39,7 @@
     <id name="button_setting_device" />
     <id name="button_setting_dm" />
     <id name="button_setting_play" />
-    <id name="button_subtitle" />
     <id name="button_triple" />
-    <id name="button_up_info" />
     <id name="click_view" />
     <id name="container" />
     <id name="container_about" />

@@ -7,7 +7,8 @@ import tv.bbll.revive.util.PrefUtil
  */
 class AppState {
     @JvmField var isLogin: Boolean = false
-    @JvmField var isVip: Boolean = false
+    // An account restored from cookies has no verified membership status until the profile arrives.
+    @JvmField var isVip: Boolean? = false
     @JvmField var avatar: String = ""
     @JvmField var nickname: String = ""
     @JvmField var userMid: Long = 0L
@@ -34,7 +35,7 @@ class AppState {
         avatar: String,
         level: Int,
         vipLabel: String,
-        isVip: Boolean = this.isVip,
+        isVip: Boolean?,
         coinMoney: Float = this.coinMoney
     ) {
         if (this.userMid != mid) defaultFavoriteId = 0L

@@ -23,7 +23,7 @@ object VideoCidResolver {
             return Resolution(cid = requestedCid, wasStale = false)
         }
         val validPageCids = viewInfo.pages.orEmpty()
-            .map { it.cid }
+            .mapNotNull { it?.cid }
             .filter { it > 0L }
         val fallbackCid = when {
             viewInfo.cid > 0L -> viewInfo.cid

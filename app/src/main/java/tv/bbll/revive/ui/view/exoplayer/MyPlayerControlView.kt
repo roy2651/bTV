@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -13,6 +14,8 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.appcompat.widget.AppCompatImageView
+import androidx.core.view.children
+import androidx.core.view.isVisible
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.DefaultTimeBar
@@ -50,6 +53,7 @@ class MyPlayerControlView @JvmOverloads constructor(
     val timeBar: DefaultTimeBar
     val highEnergyProgress: HighEnergyProgressView
     val buttonPlay: AppCompatImageView
+    val buttonQuality: TextView
     val buttonPrevious: AppCompatImageView
     val buttonNext: AppCompatImageView
     val buttonComment: AppCompatImageView
@@ -58,20 +62,15 @@ class MyPlayerControlView @JvmOverloads constructor(
     val buttonRewind: AppCompatImageView
     val buttonFastForward: AppCompatImageView
     val buttonDmSwitch: AppCompatImageView
-    val buttonSettings: AppCompatImageView
     val buttonChooseEpisode: AppCompatImageView
     val buttonMore: AppCompatImageView
-    val buttonUpInfo: AppCompatImageView
-    val buttonSubtitle: AppCompatImageView
-    val buttonRelated: AppCompatImageView
-    val buttonRepeat: AppCompatImageView
     val buttonLiveEdge: TextView
     val buttonLiveReload: TextView
-    val buttonLiveSettings: TextView
     private val liveStatus: TextView
     private val controlCaption: TextView
+    private val details: View
+    private val buttons: ViewGroup
     private var pausedSinceReload = false
-    val buttonClose: AppCompatImageView
     val loadingProgressBar: ProgressBar
     val positionView: TextView
     val durationView: TextView
@@ -122,6 +121,8 @@ class MyPlayerControlView @JvmOverloads constructor(
         timeBar = findViewById(R.id.exo_progress)
         highEnergyProgress = findViewById(R.id.high_energy_progress)
         buttonPlay = findViewById(R.id.button_play)
+        buttonQuality = findViewById(R.id.button_quality)
+        buttonQuality.contentDescription = context.getString(R.string.video_quality)
         buttonPrevious = findViewById(R.id.button_previous)
         buttonNext = findViewById(R.id.button_next)
         buttonComment = findViewById(R.id.button_comment)
@@ -130,20 +131,14 @@ class MyPlayerControlView @JvmOverloads constructor(
         buttonRewind = findViewById(R.id.button_rewind)
         buttonFastForward = findViewById(R.id.button_fast_forward)
         buttonDmSwitch = findViewById(R.id.button_dm_switch)
-        buttonSettings = findViewById(R.id.exo_settings)
         buttonChooseEpisode = findViewById(R.id.button_choose_episode)
         buttonMore = findViewById(R.id.button_more)
-        buttonUpInfo = findViewById(R.id.button_up_info)
-        buttonSubtitle = findViewById(R.id.button_subtitle)
-        buttonRelated = findViewById(R.id.button_related)
-        buttonRepeat = findViewById(R.id.button_repeat)
         buttonLiveEdge = findViewById(R.id.button_live_edge)
         buttonLiveReload = findViewById(R.id.button_live_reload)
-        buttonLiveSettings = findViewById(R.id.button_live_settings)
-        buttonClose = findViewById(R.id.button_close)
         liveStatus = findViewById(R.id.live_status)
         controlCaption = findViewById(R.id.control_caption)
-        val buttons = findViewById<android.view.ViewGroup>(R.id.view_bottom_controller)
+        details = findViewById(R.id.metadata_details)
+        buttons = findViewById(R.id.view_bottom_controller)
         for (i in 0 until buttons.childCount) {
             buttons.getChildAt(i).setOnFocusChangeListener { button, focused ->
                 controlCaption.text = if (focused) button.contentDescription ?: "" else ""
@@ -155,8 +150,7 @@ class MyPlayerControlView @JvmOverloads constructor(
 
         // Respect user settings for optional control bar buttons and wire deterministic focus chain
         val appPrefs = tv.bbll.revive.data.prefs.AppPreferences(context)
-        buttonSubtitle.visibility = View.GONE
-        buttonLiveSettings.visibility = View.GONE
+        buttonChooseEpisode.isVisible = false
         refreshOptionalButtons(appPrefs)
         timeBar.nextFocusDownId = buttonPlay.id
         timeBar.setKeyTimeIncrement(5_000L)
@@ -257,55 +251,42 @@ class MyPlayerControlView @JvmOverloads constructor(
         buttonFastForward.visibility = if (showSeek) View.VISIBLE else View.GONE
         buttonDmSwitch.visibility = if (showDmBtn) View.VISIBLE else View.GONE
 
-        val allOrdered = listOf(
-            buttonPlay, buttonPrevious, buttonNext, buttonComment, buttonUpInfo,
-            buttonSpeed, buttonRewind, buttonFastForward, buttonDmSwitch,
-            buttonChooseEpisode, buttonMore, buttonSettings, buttonRelated,
-            buttonRepeat, buttonClose
-        )
-        val visibleButtons = allOrdered.filter { it.visibility == View.VISIBLE }
-        visibleButtons.forEachIndexed { idx, btn ->
-            btn.nextFocusLeftId = if (idx > 0) visibleButtons[idx - 1].id else btn.id
-            btn.nextFocusRightId = if (idx < visibleButtons.lastIndex) visibleButtons[idx + 1].id else btn.id
-            btn.nextFocusUpId = R.id.exo_progress
+        wireFocus()
+    }
+
+    fun showEpisodeButton(available: Boolean) {
+        if (isLiveMode || buttonChooseEpisode.isVisible == available) return
+        if (!available && buttonChooseEpisode.isFocused) buttonMore.requestFocus()
+        buttonChooseEpisode.isVisible = available
+        wireFocus()
+    }
+
+    private fun wireFocus() {
+        val visible = buttons.children.filter { it.isVisible }.toList()
+        visible.forEachIndexed { idx, btn ->
+            btn.nextFocusLeftId = visible.getOrNull(idx - 1)?.id ?: btn.id
+            btn.nextFocusRightId = visible.getOrNull(idx + 1)?.id ?: btn.id
+            btn.nextFocusUpId = if (isLiveMode) btn.id else timeBar.id
             btn.nextFocusDownId = btn.id
         }
     }
 
     fun configureForLive(isLive: Boolean) {
         isLiveMode = isLive
-        liveStatus.visibility = if (isLive) View.VISIBLE else View.GONE
+        liveStatus.isVisible = isLive
         if (!isLive) return
-        scrollVideoStaff.visibility = View.GONE
+        scrollVideoStaff.isVisible = false
         viewVideoStaff.removeAllViews()
-        viewStatsRow.visibility = View.GONE
-        scrollVideoTags.visibility = View.GONE
-        textVideoDesc.visibility = View.GONE
-        timeBar.visibility = View.GONE
-        highEnergyProgress.visibility = View.GONE
-        findViewById<View>(R.id.exo_time)?.visibility = View.GONE
-        listOf(
-            buttonPrevious, buttonNext, buttonComment, buttonSpeed, buttonRewind, buttonFastForward,
-            buttonSettings, buttonChooseEpisode, buttonMore, buttonSubtitle,
-            buttonRelated, buttonRepeat
-        ).forEach { it.visibility = View.GONE }
-
-        val liveButtons = listOf(buttonPlay, buttonLiveEdge, buttonLiveReload, buttonUpInfo, buttonDmSwitch, buttonLiveSettings, buttonClose)
-        liveButtons.forEach { button ->
-            button.visibility = View.VISIBLE
-            val lp = button.layoutParams as android.view.ViewGroup.MarginLayoutParams
-            val density = resources.displayMetrics.density
-            lp.height = (49 * density).toInt()
-            if (lp.width > 0) lp.width = lp.height
-            lp.marginEnd = (10 * density).toInt()
-            button.layoutParams = lp
-        }
-        liveButtons.forEachIndexed { idx, btn ->
-            btn.nextFocusLeftId = if (idx > 0) liveButtons[idx - 1].id else btn.id
-            btn.nextFocusRightId = if (idx < liveButtons.lastIndex) liveButtons[idx + 1].id else btn.id
-            btn.nextFocusUpId = btn.id
-            btn.nextFocusDownId = btn.id
-        }
+        timeBar.isVisible = false
+        highEnergyProgress.isVisible = false
+        findViewById<View>(R.id.exo_time).isVisible = false
+        listOf(buttonPrevious, buttonNext, buttonComment, buttonSpeed, buttonRewind,
+            buttonFastForward, buttonChooseEpisode).forEach { it.isVisible = false }
+        buttonLiveEdge.isVisible = true
+        buttonLiveReload.isVisible = true
+        buttonDmSwitch.isVisible = true
+        buttonQuality.text = context.getString(R.string.live_quality)
+        wireFocus()
     }
 
     fun isBottomControlButton(view: View): Boolean =
@@ -318,6 +299,8 @@ class MyPlayerControlView @JvmOverloads constructor(
         if (textVideoDesc.visibility == View.VISIBLE && textVideoDesc.isFocusable) {
             return textVideoDesc
         }
+        if (viewStatsRow.isVisible) return buttonStatLike
+        if (textUpName.isVisible) return textUpName
         if (scrollVideoStaff.visibility == View.VISIBLE && viewVideoStaff.childCount > 0) {
             return viewVideoStaff.getChildAt(0)
         }
@@ -331,7 +314,8 @@ class MyPlayerControlView @JvmOverloads constructor(
         lastHideElapsedMs = 0L
         updateProgress()
         updatePlayPauseButton()
-        val target = if (preferTopMetadata) {
+        details.isVisible = preferTopMetadata && !isLiveMode
+        val target = if (preferTopMetadata && !isLiveMode) {
             firstTopMetadataFocusTarget() ?: buttonPlay
         } else {
             buttonPlay
@@ -366,6 +350,11 @@ class MyPlayerControlView @JvmOverloads constructor(
     fun resetAutoHide(delayMs: Long = 5000L) {
         handler.removeCallbacks(hideRunnable)
         handler.postDelayed(hideRunnable, delayMs)
+    }
+
+    fun updateQuality(label: String) {
+        buttonQuality.text = label
+        describe(buttonQuality, "切换画质 · $label")
     }
 
     fun updateSpeedButton(speed: Float) {
@@ -406,8 +395,9 @@ class MyPlayerControlView @JvmOverloads constructor(
         }
     }
 
-    // A live stream can be reconnecting or buffering while playback is still requested.
-    private fun shouldPause(p: Player) = if (isLiveMode) p.playWhenReady else p.isPlaying
+    // isPlaying is false while buffering, even when playback will resume automatically.
+    private fun shouldPause(p: Player) = p.playWhenReady &&
+        (isLiveMode || p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY)
 
     fun togglePlayPause() {
         val p = player ?: return

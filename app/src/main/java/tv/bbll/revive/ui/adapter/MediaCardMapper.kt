@@ -105,15 +105,35 @@ object MediaCardMapper {
         roomId = r.roomid
     )
 
-    fun fromLaneItem(s: LaneItemModel): MediaCardItem = MediaCardItem(
-        title = s.title.orEmpty(),
-        coverUrl = s.cover.orEmpty(),
-        upName = s.subTitle.orEmpty().ifEmpty { s.desc.orEmpty() },
-        durationText = s.new_ep?.index_show.orEmpty(),
-        kind = MediaKind.PGC,
-        epId = s.epId,
-        seasonId = s.season_id
-    )
+    private val playLink = Regex("""/bangumi/play/(ss|ep)([0-9]+)(?=[/?#]|$)""")
+
+    fun fromLaneItem(s: LaneItemModel): MediaCardItem {
+        // Cinema recommendations can repeat the season number in episode_id. The two
+        // ID spaces overlap, so looking that number up as an episode can play another show.
+        val link = playLink.find(s.link.orEmpty().substringBefore('?').substringBefore('#'))
+        val type = link?.groupValues?.get(1) ?: when (s.link_type) {
+            3 -> "ss"
+            6 -> "ep"
+            else -> null
+        }
+        val target = link?.groupValues?.get(2)?.toLongOrNull()?.takeIf { it > 0 }
+            ?: s.link_value.toLong().takeIf { it > 0 }
+        val seasonId = if (type == "ss") target ?: s.season_id else s.season_id
+        val episodeId = when {
+            type == "ss" -> 0L
+            type == "ep" && target != null -> target
+            else -> s.epId.takeUnless { it == seasonId } ?: 0L
+        }
+        return MediaCardItem(
+            title = s.title.orEmpty(),
+            coverUrl = s.cover.orEmpty(),
+            upName = s.subTitle.orEmpty().ifEmpty { s.desc.orEmpty() },
+            durationText = s.new_ep?.index_show.orEmpty(),
+            kind = MediaKind.PGC,
+            epId = episodeId,
+            seasonId = seasonId
+        )
+    }
 
     fun fromFollowingSeries(s: SeriesModel): MediaCardItem = MediaCardItem(
         title = s.title.orEmpty(),

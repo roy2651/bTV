@@ -65,7 +65,11 @@ internal class GridPaging(private val grid: GridFocusRecyclerView, private val n
             action()
         }
         setOnKeyListener { _, code, event ->
-            if (code == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN) {
+            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                (grid.onLeftEdgeEscape ?: return@setOnKeyListener false).invoke()
+                true
+            } else if (code == KeyEvent.KEYCODE_DPAD_UP) {
                 if (count > 0) grid.moveFocusToPosition(grid.lastAdapterPos)
                 else (grid.onTopEdgeEscape ?: return@setOnKeyListener false).invoke()
                 true

@@ -5,7 +5,6 @@ import tv.bbll.revive.model.player.WatchingTotalNumberModel
 import tv.bbll.revive.model.series.EpisodesDetailModel
 import tv.bbll.revive.model.video.detail.VideoDetailModel
 import tv.bbll.revive.model.video.quality.FnvalGenerator
-import tv.bbll.revive.model.video.quality.VideoQuality
 import tv.bbll.revive.network.NetResultCallback
 import tv.bbll.revive.network.NetworkManager
 import tv.bbll.revive.network.response.Base2Response
@@ -93,14 +92,12 @@ internal class PlayerStreamLoader(
         onSuccess: (PlayInfoModel) -> Unit,
         onError: (String) -> Unit
     ) {
-        val vq = VideoQuality.entries.firstOrNull { it.code == selectedQuality } ?: VideoQuality.Q1080P
-        val fnval = FnvalGenerator.getFnval(vq)
         networkManager.getVideoPlayInfo(
             aid,
             bvid,
             cid,
             selectedQuality,
-            fnval,
+            FnvalGenerator.ALL_DASH_FORMATS,
             1,
             object : NetResultCallback<BaseResponse<PlayInfoModel>> {
                 override fun onResponse(response: BaseResponse<PlayInfoModel>?) {
@@ -128,19 +125,18 @@ internal class PlayerStreamLoader(
         aid: Long?,
         bvid: String?,
         selectedQuality: Int,
+        fetchEpisodes: Boolean,
         onPlayInfo: (PlayInfoModel) -> Unit,
         onEpisodesDetail: (EpisodesDetailModel) -> Unit,
         onError: (String) -> Unit
     ) {
-        val vq = VideoQuality.entries.firstOrNull { it.code == selectedQuality } ?: VideoQuality.Q1080P
-        val fnval = FnvalGenerator.getFnval(vq)
         networkManager.getVideoPlayPgcInfo(
             aid,
             bvid,
             epId,
             cid,
             selectedQuality,
-            fnval,
+            FnvalGenerator.ALL_DASH_FORMATS,
             1,
             object : NetResultCallback<Base2Response<PlayInfoModel>> {
                 override fun onResponse(response: Base2Response<PlayInfoModel>?) {
@@ -160,6 +156,7 @@ internal class PlayerStreamLoader(
             }
         )
 
+        if (!fetchEpisodes) return
         // Fetch episode metadata in background to fill title / cid if missing
         networkManager.getVideoEpisodes(
             seasonId,

@@ -156,7 +156,13 @@ class ProfileHeaderController(
                 levelBadgeView.text = "LV${appState.userLevel}"
                 levelBadgeView.visibility = View.VISIBLE
             }
-            vipBadgeView.text = appState.userVip.ifEmpty { if (appState.isVip) "大会员" else "普通会员" }
+            vipBadgeView.text = appState.userVip.ifEmpty {
+                when (appState.isVip) {
+                    true -> "大会员"
+                    false -> "普通会员"
+                    null -> "待确认"
+                }
+            }
             vipBadgeView.visibility = View.VISIBLE
         }
         nameRow.addView(nameView)

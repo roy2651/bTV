@@ -1,5 +1,6 @@
 package tv.bbll.revive.ui.player
 
+import android.widget.Toast
 import tv.bbll.revive.R
 import tv.bbll.revive.data.prefs.AppPreferences
 import tv.bbll.revive.ui.view.exoplayer.MyPlayerSettingView
@@ -30,13 +31,14 @@ internal object LiveQualityMenu {
  * (live quality, VOD quality, playback speed, subtitles, codec, audio track, aspect ratio,
  * complete danmaku settings, and complete playback settings matching SettingsFragment).
  */
-class PlayerSettingsMenuController(
+internal class PlayerSettingsMenuController(
     private val settingView: MyPlayerSettingView,
     private val appPrefs: AppPreferences,
     private val callbacks: Callbacks
 ) {
     interface Callbacks {
-        fun getSelectedQuality(): Int
+        fun getPlayingQualityLabel(): String
+        fun getVodQualities(): List<VodQualityMenu.Row>
         fun onQualitySelected(qn: Int)
         fun getLiveQuality(): Int
         fun getAvailableLiveQualities(): Set<Int>
@@ -72,8 +74,65 @@ class PlayerSettingsMenuController(
         settingView.showRootMenu("画质", opts, curIdx)
     }
 
-    fun openMainMenu(focusIndex: Int = 0) {
-        settingView.showRootMenu("设置", buildMainOptions(), focusIndex) { buildMainOptions() }
+    fun openMoreMenu(
+        live: Boolean,
+        series: Boolean,
+        continuation: () -> Int,
+        onProfile: () -> Unit,
+        onInteraction: () -> Unit,
+        onRelated: () -> Unit,
+        onExit: () -> Unit
+    ) {
+        fun buildOptions(): List<MyPlayerSettingView.Option> {
+            val items = mutableListOf<MyPlayerSettingView.Option>()
+            fun action(title: String, icon: Int, click: () -> Unit) {
+                items += MyPlayerSettingView.Option(title, iconRes = icon) {
+                    settingView.hide()
+                    click()
+                }
+            }
+            if (live) {
+                items += MyPlayerSettingView.Option("弹幕设置", iconRes = R.drawable.icon_dm_enable, hasSubmenu = true) {
+                    showDanmakuSubMenu(push = true)
+                }
+                action("主播主页", R.drawable.icon_user, onProfile)
+            } else {
+                items += MyPlayerSettingView.Option("播放器设置", iconRes = R.drawable.player_icon_setting, hasSubmenu = true) {
+                    settingView.pushSubMenu("设置", buildMainOptions()) { buildMainOptions() }
+                }
+                val modes = linkedMapOf(
+                    AppPreferences.CONTINUATION_NONE to "播完暂停",
+                    ContinuationPlanner.REPEAT_ONE to "单集循环",
+                    AppPreferences.CONTINUATION_PLAYLIST_NEXT to "顺序播放",
+                    AppPreferences.CONTINUATION_RECOMMENDED to "播放推荐视频",
+                    AppPreferences.CONTINUATION_EPISODE_AND_PV to "剧集与 PV 连播"
+                )
+                val current = continuation()
+                items += MyPlayerSettingView.Option(
+                    "播放顺序", modes[current].orEmpty(), R.drawable.icon_order_all_play, hasSubmenu = true
+                ) {
+                    val options = modes.map { (mode, label) ->
+                        MyPlayerSettingView.Option(label, isChecked = current == mode) {
+                            callbacks.onContinuationSelected(mode)
+                            settingView.hide()
+                        }
+                    }
+                    settingView.pushSubMenu("播放顺序", options, modes.keys.indexOf(current).coerceAtLeast(0))
+                }
+                if (!series) {
+                    action("UP 主主页", R.drawable.icon_user, onProfile)
+                    action("点赞、投币、收藏", R.drawable.icon_like, onInteraction)
+                    action("相关推荐", R.drawable.arrow_down, onRelated)
+                }
+            }
+            action("退出播放", R.drawable.icon_close, onExit)
+            return items
+        }
+        settingView.showRootMenu("更多", buildOptions(), rebuild = ::buildOptions)
+    }
+
+    fun openMainMenu() {
+        settingView.showRootMenu("设置", buildMainOptions()) { buildMainOptions() }
     }
 
     private fun buildMainOptions(): List<MyPlayerSettingView.Option> {
@@ -83,10 +142,10 @@ class PlayerSettingsMenuController(
         return listOf(
             MyPlayerSettingView.Option(
                 title = "画质",
-                value = AppPreferences.qualityLabel(callbacks.getSelectedQuality()),
+                value = callbacks.getPlayingQualityLabel(),
                 iconRes = R.drawable.icon_video_play_count,
                 hasSubmenu = true
-            ) { showQualitySubMenu() },
+            ) { openVodQualityMenu(asSubMenu = true) },
             MyPlayerSettingView.Option(
                 title = "播放速度",
                 value = "${callbacks.getSelectedSpeed()}x",
@@ -132,21 +191,30 @@ class PlayerSettingsMenuController(
         )
     }
 
-    private fun showQualitySubMenu() {
-        val current = callbacks.getSelectedQuality()
-        val qualities = listOf(127, 126, 125, 120, 116, 112, 80, 64, 32)
-        val curIdx = qualities.indexOf(current).coerceAtLeast(0)
-        val items = qualities.map { qn ->
+    fun openVodQualityMenu(asSubMenu: Boolean = false) {
+        val qualities = callbacks.getVodQualities()
+        if (qualities.isEmpty()) {
+            Toast.makeText(settingView.context, "暂未获取到可选画质", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val curIdx = qualities.indexOfFirst { it.current }.coerceAtLeast(0)
+        val items = qualities.map { row ->
             MyPlayerSettingView.Option(
-                title = AppPreferences.qualityLabel(qn),
-                isChecked = (qn == current)
+                title = row.title,
+                value = row.hint,
+                isChecked = row.current,
+                muted = !row.selectable
             ) {
-                appPrefs.defaultQuality = qn
-                settingView.hide()
-                callbacks.onQualitySelected(qn)
+                if (!row.selectable) {
+                    Toast.makeText(settingView.context, "${row.title} · ${row.hint}", Toast.LENGTH_SHORT).show()
+                } else {
+                    settingView.hide()
+                    if (!row.current) callbacks.onQualitySelected(row.quality)
+                }
             }
         }
-        settingView.pushSubMenu("画质", items, curIdx)
+        if (asSubMenu) settingView.pushSubMenu("画质", items, curIdx)
+        else settingView.showRootMenu("画质", items, curIdx)
     }
 
     private fun showSpeedSubMenu() {
@@ -159,7 +227,7 @@ class PlayerSettingsMenuController(
                 isChecked = abs(sp - current) < 0.05f
             ) {
                 callbacks.onSpeedSelected(sp)
-                openMainMenu(focusIndex = 1)
+                settingView.popOrHide()
             }
         }
         settingView.pushSubMenu("播放速度", items, curIdx)
@@ -171,12 +239,12 @@ class PlayerSettingsMenuController(
             MyPlayerSettingView.Option(title = "关", isChecked = !cur) {
                 appPrefs.defaultSubtitle = false
                 callbacks.onSubtitleToggled(false)
-                openMainMenu(focusIndex = 2)
+                settingView.popOrHide()
             },
             MyPlayerSettingView.Option(title = "开", isChecked = cur) {
                 appPrefs.defaultSubtitle = true
                 callbacks.onSubtitleToggled(true)
-                openMainMenu(focusIndex = 2)
+                settingView.popOrHide()
             }
         )
         settingView.pushSubMenu("字幕", items, if (cur) 1 else 0)
@@ -217,7 +285,7 @@ class PlayerSettingsMenuController(
         val items = ratios.map { r ->
             MyPlayerSettingView.Option(title = r, isChecked = (r == current)) {
                 callbacks.onScreenRatioSelected(r)
-                openMainMenu(focusIndex = 5)
+                settingView.popOrHide()
             }
         }
         settingView.pushSubMenu("画面缩放", items, curIdx)
@@ -356,7 +424,6 @@ class PlayerSettingsMenuController(
                 settingView.pushSubMenu("默认画质", qns.map { qn ->
                     MyPlayerSettingView.Option(AppPreferences.qualityLabel(qn), isChecked = (qn == defaultQuality)) {
                         appPrefs.defaultQuality = qn
-                        callbacks.onQualitySelected(qn)
                         settingView.popOrHide()
                     }
                 }, curIdx)

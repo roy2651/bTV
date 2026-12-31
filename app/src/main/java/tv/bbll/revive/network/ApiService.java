@@ -147,10 +147,10 @@ public interface ApiService {
     Call<Base2Response<EpisodesDetailModel>> getVideoEpisodes(@Query("season_id") Long l7, @Query("ep_id") Long l8);
 
     @GET("x/player/playurl")
-    Call<BaseResponse<PlayInfoModel>> getVideoPlayInfo(@Query("avid") Long l7, @Query("bvid") String str, @Query("cid") long j7, @Query("qn") int i4, @Query("fnval") int i7, @Query("fourk") int i8, @Query("fnver") int i9, @Query("") String str2);
+    Call<BaseResponse<PlayInfoModel>> getVideoPlayInfo(@Query("avid") Long l7, @Query("bvid") String str, @Query("cid") long j7, @Query("qn") int i4, @Query("fnval") int i7, @Query("fourk") int i8, @Query("fnver") int i9);
 
     @GET("pgc/player/web/playurl")
-    Call<Base2Response<PlayInfoModel>> getVideoPlayPgcInfo(@Query("avid") Long l7, @Query("bvid") String str, @Query("ep_id") Long l8, @Query("cid") Long l9, @Query("qn") int i4, @Query("fnval") int i7, @Query("fourk") int i8, @Query("fnver") int i9, @Query("") String str2, @Query("from_client") String str3, @Query("drm_tech_type") int i10);
+    Call<Base2Response<PlayInfoModel>> getVideoPlayPgcInfo(@Query("avid") Long l7, @Query("bvid") String str, @Query("ep_id") Long l8, @Query("cid") Long l9, @Query("qn") int i4, @Query("fnval") int i7, @Query("fourk") int i8, @Query("fnver") int i9, @Query("from_client") String str3, @Query("drm_tech_type") int i10);
 
     @GET("x/player/pagelist")
     Call<BaseResponse<List<VideoPvModel>>> getVideoPv(@Query("aid") Long l7, @Query("bvid") String str);

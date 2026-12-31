@@ -8,6 +8,9 @@ import tv.bbll.revive.network.NetworkManager
 import tv.bbll.revive.network.response.BaseResponse
 import tv.bbll.revive.ui.dialog.EpisodePickerDialog
 
+internal fun VideoModel?.collectionEpisodes() = this?.ugc_season?.rawSections.orEmpty()
+    .filterNotNull().flatMap { it.episodes.orEmpty().filterNotNull() }
+
 /**
  * Pure, UI-free builder that converts a [VideoModel] (pages + optional ugc_season) into either
  * a dual-pane tree model (for collections containing multi-page videos) or a flat episode list.
@@ -31,7 +34,7 @@ object EpisodeTreeBuilder {
         pages: List<VideoPvModel>,
         aid: Long,
         bvid: String
-    ): List<EpisodePickerDialog.EpisodeItem> = pages.mapIndexed { idx, p ->
+    ): List<EpisodePickerDialog.EpisodeItem> = pages.filterNotNull().mapIndexed { idx, p ->
         val part = p.part.orEmpty().ifEmpty { "第 ${idx + 1} P" }
         EpisodePickerDialog.EpisodeItem(
             label = "P${idx + 1}  $part",
@@ -48,20 +51,17 @@ object EpisodeTreeBuilder {
         currentCid: Long,
         currentTitle: String
     ): PickerModel {
-        val pages = detail?.pages.orEmpty()
-        val sections = detail?.ugc_season?.sections.orEmpty()
-        val allUgcEpisodes = sections.flatMap { it.episodes.orEmpty() }
+        val pages = detail?.pages.orEmpty().filterNotNull()
+        val allUgcEpisodes = detail.collectionEpisodes()
         val hasNestedPages = allUgcEpisodes.isNotEmpty() && (
             pages.size > 1 ||
-                allUgcEpisodes.any { (it.pages?.size ?: 0) > 1 }
+                allUgcEpisodes.any { it.pages.orEmpty().filterNotNull().size > 1 }
             )
 
         if (hasNestedPages) {
             val groups = allUgcEpisodes.map { ep ->
-                val epPages = when {
-                    !ep.pages.isNullOrEmpty() -> ep.pages
-                    ep.aid == currentAid && pages.isNotEmpty() -> pages
-                    else -> emptyList()
+                val epPages = ep.pages.orEmpty().filterNotNull().ifEmpty {
+                    if (ep.aid == currentAid) pages else emptyList()
                 }
                 val children = mapPages(epPages, ep.aid, ep.bvid.orEmpty())
                 EpisodePickerDialog.EpisodeGroup(

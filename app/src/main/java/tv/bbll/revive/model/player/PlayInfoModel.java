@@ -34,6 +34,13 @@ public final class PlayInfoModel implements Serializable {
     @SerializedName("quality")
     private int quality;
 
+    @SerializedName("is_preview")
+    private String preview;
+
+    public boolean isPreview() {
+        return "1".equals(preview) || "true".equalsIgnoreCase(preview);
+    }
+
     @SerializedName("support_formats")
     private ArrayList<SupportFormatModel> support_formats;
 

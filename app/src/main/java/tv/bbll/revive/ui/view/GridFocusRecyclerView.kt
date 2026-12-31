@@ -35,6 +35,7 @@ class GridFocusRecyclerView @JvmOverloads constructor(
     var trapTopEdge: Boolean = false
     var enableLinearVerticalNavigation: Boolean = false
     var onTopEdgeEscape: (() -> Unit)? = null
+    var onLeftEdgeEscape: (() -> Unit)? = null
     var onRightEdgeFocusSearch: ((currentPos: Int) -> View?)? = null
     var onPositionFocused: ((pos: Int) -> Unit)? = null
     var onPendingScrollTargetChanged: ((pos: Int) -> Unit)? = null
@@ -194,6 +195,7 @@ class GridFocusRecyclerView @JvmOverloads constructor(
 
         val count = adapter?.itemCount ?: 0
         if (count <= 0) {
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return leaveLeftEdge()
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 val escape = onTopEdgeEscape
                 if (escape != null) {
@@ -297,12 +299,18 @@ class GridFocusRecyclerView @JvmOverloads constructor(
                     moveFocusToPosition(prevPos, preservePreferredColumn = true)
                     true
                 } else {
-                    trapLeftEdge
+                    leaveLeftEdge()
                 }
             }
 
             else -> false
         }
+    }
+
+    private fun leaveLeftEdge(): Boolean {
+        val escape = onLeftEdgeEscape ?: return trapLeftEdge
+        escape()
+        return true
     }
 
     override fun focusSearch(focused: View?, direction: Int): View? {

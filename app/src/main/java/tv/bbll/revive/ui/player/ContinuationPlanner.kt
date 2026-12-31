@@ -109,7 +109,7 @@ object ContinuationPlanner {
     ): List<NextAction.PlayPgcEpisode> {
         val seasonTitle = pgcDetail.season_title.orEmpty()
         val combined = mutableListOf<NextAction.PlayPgcEpisode>()
-        pgcDetail.episodes.orEmpty().forEach { ep ->
+        pgcDetail.episodes.orEmpty().filterNotNull().forEach { ep ->
             if (ep.id <= 0L) return@forEach
             val epTitle = listOfNotNull(ep.title, ep.long_title)
                 .filter { it.isNotBlank() }.distinct().joinToString(" ").ifEmpty { "第 ${combined.size + 1} 集" }
@@ -126,9 +126,9 @@ object ContinuationPlanner {
             )
         }
         if (includePvSections) {
-            pgcDetail.section.orEmpty().forEach { sec ->
+            pgcDetail.section.orEmpty().filterNotNull().forEach { sec ->
                 val secTitle = sec.title.orEmpty()
-                sec.episodes.orEmpty().forEach pv@{ pv ->
+                sec.episodes.orEmpty().filterNotNull().forEach pv@{ pv ->
                     if (pv.id <= 0L && pv.aid <= 0L && pv.bvid.isNullOrEmpty()) return@pv
                     val pvTitle = pv.title.orEmpty()
                     combined.add(
@@ -169,7 +169,7 @@ object ContinuationPlanner {
             }
         }
 
-        val pages = ctx.videoDetail?.view?.pages.orEmpty()
+        val pages = ctx.videoDetail?.view?.pages.orEmpty().filterNotNull()
         if (pages.size > 1) {
             val idx = pages.indexOfFirst { it.cid == ctx.cid }
             val next = if (idx >= 0) pages.getOrNull(idx + delta) else null
@@ -184,7 +184,7 @@ object ContinuationPlanner {
             }
         }
 
-        val ugcEps = ctx.videoDetail?.view?.ugc_season?.sections.orEmpty().flatMap { it.episodes.orEmpty() }
+        val ugcEps = ctx.videoDetail?.view.collectionEpisodes()
         if (ugcEps.size > 1) {
             val idx = ugcEps.indexOfFirst { it.cid == ctx.cid || (it.aid > 0L && it.aid == ctx.aid) }
             val next = if (idx >= 0) ugcEps.getOrNull(idx + delta) else null

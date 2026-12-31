@@ -17,7 +17,7 @@ class TabBarView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     enum class Tab {
-        SEARCH, HOME, CATEGORY, DYNAMIC, LIVE, ME, AVATAR, SETTING
+        HOME, CATEGORY, DYNAMIC, LIVE, ME, SEARCH, AVATAR, SETTING
     }
 
     var onTabPreview: ((Tab) -> Unit)? = null
@@ -42,12 +42,12 @@ class TabBarView @JvmOverloads constructor(
         LayoutInflater.from(context).inflate(R.layout.view_tab_bar, this, true)
         imageAvatar = findViewById(R.id.rail_avatar)
         tabButtons = mapOf(
-            Tab.SEARCH to findViewById(R.id.button_search),
             Tab.HOME to findViewById(R.id.button_home),
             Tab.CATEGORY to findViewById(R.id.button_category),
             Tab.DYNAMIC to findViewById(R.id.button_dynamic),
             Tab.LIVE to findViewById(R.id.button_live),
             Tab.ME to findViewById(R.id.button_me),
+            Tab.SEARCH to findViewById(R.id.button_search),
             Tab.AVATAR to findViewById(R.id.rail_account),
             Tab.SETTING to findViewById(R.id.button_setting)
         )

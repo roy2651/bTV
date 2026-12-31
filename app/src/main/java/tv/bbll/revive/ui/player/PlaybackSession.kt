@@ -14,7 +14,12 @@ internal data class PlaybackMedia(
 
 /** Each selection, including retries of the same episode, has its own callback identity. */
 internal class PlaybackSession {
-    class Request(var media: PlaybackMedia, val resumeMs: Long) {
+    class Request(
+        var media: PlaybackMedia,
+        val resumeMs: Long,
+        val isReload: Boolean = false,
+        val switchQuality: Int? = null
+    ) {
         var videoDetail: VideoDetailModel? = null
         var pgcDetail: EpisodesDetailModel? = null
     }
@@ -32,19 +37,32 @@ internal class PlaybackSession {
         return Request(media, resumeMs).also { latest = it }
     }
 
-    fun accepts(request: Request) = request === latest
+    // A reload replaces the stream only. Keep the original selection alive for late
+    // episode metadata, and read the playhead from the player when the URL arrives.
+    fun reload(quality: Int? = pending?.switchQuality): Request? {
+        val playing = active ?: return null
+        if (pending?.isReload == false) return null
+        failed = null
+        return Request(playing.media, 0L, isReload = true, switchQuality = quality).also { latest = it }
+    }
+
+    fun accepts(request: Request) = request === latest || (request === active && pending?.isReload == true)
+
+    fun onPlaybackEnded() {
+        if (pending?.isReload == true) latest = active
+    }
 
     // Move the heartbeat identity only when ExoPlayer actually receives the new source.
     fun activate(request: Request, replaceSource: () -> Unit): Boolean {
         if (request !== pending) return false
         replaceSource()
-        active = request
+        if (request.isReload) latest = active else active = request
         return true
     }
 
     fun fail(request: Request): Boolean {
         if (request !== pending) return false
-        failed = request
+        if (request.isReload) latest = active else failed = request
         return true
     }
 

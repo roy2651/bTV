@@ -10,6 +10,17 @@ class EpisodeTreeBuilderTest {
 
     private val gson = Gson()
 
+    @Test fun skipsNullPagesSectionsAndEpisodes() {
+        val video = gson.fromJson("""{"pages":[null,{"cid":101}],
+            "ugc_season":{"sections":[null,{"episodes":[null,{"aid":10,"cid":101},{"aid":20,"cid":201}]}]}}
+        """, VideoModel::class.java)
+        assertEquals(101L, VideoCidResolver.resolve(0, video).cid)
+        val picker = EpisodeTreeBuilder.build(video, 10, "BV10", 101, "标题") as EpisodeTreeBuilder.PickerModel.Flat
+        assertEquals(listOf(101L, 201L), picker.episodes.map { it.cid })
+        assertTrue(gson.fromJson("""{"ugc_season":{"sections":[null]}}""", VideoModel::class.java)
+            .collectionEpisodes().isEmpty())
+    }
+
     @Test
     fun build_returnsSingleFlatFallbackWhenNoPagesOrSeason() {
         val model = EpisodeTreeBuilder.build(

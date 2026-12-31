@@ -14,6 +14,20 @@ public final class SupportFormatModel implements Serializable {
     @SerializedName("quality")
     private int quality;
 
+    // Depending on the endpoint these optional flags are booleans or 0/1.
+    @SerializedName("need_vip")
+    private String needVip;
+
+    @SerializedName("need_login")
+    private String needLogin;
+
+    @SerializedName("superscript")
+    private String superscript;
+
+    public String getNeedVip() { return needVip; }
+    public String getNeedLogin() { return needLogin; }
+    public String getSuperscript() { return superscript; }
+
     @SerializedName("format")
     private String format = "";
 

@@ -86,7 +86,7 @@ class PlayerKeyDispatcher(
                 }
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                if (!ctrl.isControllerVisible()) {
+                if (!ctrl.isControllerVisible() || (!isLive && ctrl.timeBar.isFocused)) {
                     ctrl.show(preferTopMetadata = true)
                     true
                 } else {

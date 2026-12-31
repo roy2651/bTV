@@ -38,6 +38,7 @@ class MyPlayerSettingView @JvmOverloads constructor(
         val hasSubmenu: Boolean = false,
         val isChecked: Boolean = false,
         val toggleState: Boolean? = null,
+        val muted: Boolean = false,
         val onClick: () -> Unit
     )
 
@@ -297,6 +298,10 @@ class MyPlayerSettingView @JvmOverloads constructor(
         }
     }
 
+    fun dismissPage(title: String) {
+        if (visibility == View.VISIBLE && currentTitle == title) hide()
+    }
+
     fun hide() {
         backStack.clear()
         currentRebuild = null
@@ -472,6 +477,7 @@ class MyPlayerSettingView @JvmOverloads constructor(
                 holder.primary.setTextColor(
                     when {
                         focused -> Color.WHITE
+                        opt.muted -> ThemePalette.textMutedColor
                         opt.isChecked -> ThemePalette.accentTextColor(ctx)
                         else -> ThemePalette.textBodyColor
                     }

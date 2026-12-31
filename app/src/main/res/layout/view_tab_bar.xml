@@ -18,12 +18,6 @@
         android:contentDescription="@string/app_name"
         android:src="@drawable/btv_wordmark" />
 
-    <LinearLayout android:id="@id/button_search" style="@style/TvNavigationItem">
-        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
-            app:srcCompat="@drawable/icon_search" app:tint="@color/tv_navigation_text" />
-        <TextView style="@style/TvNavigationLabel" android:text="@string/search" />
-    </LinearLayout>
-
     <LinearLayout android:id="@id/button_home" style="@style/TvNavigationItem">
         <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
             app:srcCompat="@drawable/icon_home" app:tint="@color/tv_navigation_text" />
@@ -48,15 +42,21 @@
         <TextView style="@style/TvNavigationLabel" android:text="@string/live" />
     </LinearLayout>
 
-    <LinearLayout android:id="@id/button_me" style="@style/TvNavigationItem" android:nextFocusDown="@id/rail_account">
+    <LinearLayout android:id="@id/button_me" style="@style/TvNavigationItem">
         <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
             app:srcCompat="@drawable/tab_me" app:tint="@color/tv_navigation_text" />
         <TextView style="@style/TvNavigationLabel" android:text="@string/me" />
     </LinearLayout>
 
+    <LinearLayout android:id="@id/button_search" style="@style/TvNavigationItem" android:nextFocusDown="@id/rail_account">
+        <androidx.appcompat.widget.AppCompatImageView style="@style/TvNavigationIcon"
+            app:srcCompat="@drawable/icon_search" app:tint="@color/tv_navigation_text" />
+        <TextView style="@style/TvNavigationLabel" android:text="@string/search" />
+    </LinearLayout>
+
     <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
 
-    <LinearLayout android:id="@+id/rail_account" style="@style/TvNavigationItem" android:nextFocusUp="@id/button_me">
+    <LinearLayout android:id="@+id/rail_account" style="@style/TvNavigationItem" android:nextFocusUp="@id/button_search">
         <androidx.appcompat.widget.AppCompatImageView android:id="@+id/rail_avatar"
             style="@style/TvNavigationIcon" app:srcCompat="@drawable/tv_account" />
         <TextView style="@style/TvNavigationLabel" android:text="@string/rail_account" />

@@ -17,6 +17,29 @@ class MediaCardMapperTest {
     private val gson = Gson()
     private val mapper = MediaCardMapper
 
+    private fun lane(json: String) = mapper.fromLaneItem(gson.fromJson(json, LaneItemModel::class.java))
+
+    @Test fun cinemaRecommendationResolvesSeasonInsteadOfPlayingUnrelatedEpisodeWithSameNumber() {
+        val card = lane("""{"title":"奥德赛","season_id":261280,"episode_id":261280,
+            "link":"https://www.bilibili.com/bangumi/play/ss261280?theme=movie",
+            "link_type":3,"link_value":261280,"new_ep":{"id":9632181}}""")
+        assertEquals(261280L, card.seasonId)
+        assertEquals(0L, card.epId)
+        assertEquals(0L, lane("""{"season_id":12,"episode_id":12}""").epId)
+        assertEquals(0L, lane("""{"season_id":12,"episode_id":12,"link_type":6}""").epId)
+        assertEquals(34L, lane("""{"season_id":12,"episode_id":34,"link_type":6}""").epId)
+        assertEquals(0L, lane("""{"season_id":12,"episode_id":34,"link_type":3}""").epId)
+        assertEquals(12L, lane("""{"link_type":3,"link_value":12}""").seasonId)
+    }
+
+    @Test fun explicitEpisodeLinkTakesPrecedenceAndPreservesSeason() {
+        val card = lane("""{"season_id":28747,"episode_id":28747,
+            "link":"https://www.bilibili.com/bangumi/play/ep733316#comments"}""")
+        assertEquals(28747L, card.seasonId)
+        assertEquals(733316L, card.epId)
+        assertEquals(10L, lane("""{"link_type":6,"link_value":10,"season_id":10}""").epId)
+    }
+
     @Test fun searchAndHomeKeepSeasonAndFollowingKeepsEpisode() {
         val search = gson.fromJson("""{"pgc_season_id":333,"media_id":444,"id":555}""", SearchItemModel::class.java)
         val lane = gson.fromJson("""{"season_id":333,"oid":555,"episode_id":101}""", LaneItemModel::class.java)

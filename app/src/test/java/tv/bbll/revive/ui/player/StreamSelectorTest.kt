@@ -42,6 +42,18 @@ class StreamSelectorTest {
     }
 
     @Test
+    fun invalidAudioTracksFallBackToPlayableAudio() {
+        val dash = gson.fromJson("""{
+            "audio":[null,{"id":30280,"baseUrl":" "},{"id":30232,"backup_url":[null,"https://a/132"]}],
+            "dolby":{"audio":[null,{"id":30250}]},
+            "flac":{"audio":{"id":30251,"base_url":null}}
+        }""", DashInfoModel::class.java)
+        for (preference in listOf("Hi-Res", "杜比全景声", "192Kbps")) {
+            assertEquals(30232, StreamSelector.selectAudioStream(dash, preference)?.id)
+        }
+    }
+
+    @Test
     fun selectAudioStream_matchesBitrateAndDolbyFlac() {
         val dashJson = """
             {

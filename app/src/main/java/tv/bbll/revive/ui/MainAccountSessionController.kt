@@ -139,6 +139,9 @@ internal class MainAccountSessionController(
     fun restorePendingAccount(silent: Boolean): Boolean {
         val acc = session.takePending(accountManager.listAccounts()) ?: return false
         applyAccountSnapshot(acc)
+        refreshUserProfile {
+            if (!appState.isLogin) onAccountSwitched()
+        }
         if (!silent) {
             Toast.makeText(
                 context,
@@ -183,7 +186,7 @@ internal class MainAccountSessionController(
             avatar = target.avatar,
             level = target.level,
             vipLabel = target.vipLabel,
-            isVip = false,
+            isVip = null,
             coinMoney = 0f
         )
         onAvatarChanged(target.avatar)
